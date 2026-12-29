@@ -38,7 +38,7 @@
   --accent: oklch(84% 0.145 82); --primary: oklch(82% 0.155 81); --primary-hover: oklch(87% 0.145 85);
   --on-primary: oklch(24% 0.065 28); --muted: oklch(85% 0.045 68); --text: oklch(96.5% 0.012 75);
   --border: oklch(41% 0.085 25); --top-bar: oklch(20% 0.052 23.5); --top-bar-border: oklch(38% 0.085 25);
-  --compare: oklch(78% 0.1 250);
+  --compare: oklch(69% 0.2 25);
 }
 :root {
   color-scheme: dark;

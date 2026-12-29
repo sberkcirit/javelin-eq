@@ -40,6 +40,7 @@ export const EN = {
   "Kurulum başlatılamadı": "Could not start the installer",
   // profiles
   "Dry/Wet": "Dry/Wet",
+  "Galatasaray temasında grafikteki mavi çizgi kırmızı oldu.": "The blue line on the graph is red in the Galatasaray theme.",
   "Yeni sürüm çıkınca Güncelle düğmesi program açıkken de kendiliğinden beliriyor.": "The Update button now also shows up by itself while the app is open.",
   "Safe noktasının üstü, Safe Headroom açıkken de kırmızı görünüyor.": "The part above the Safe point is red with Safe Headroom on too.",
   "Ayarlar ve kulaklık seçimi yumuşakça açılıp kapanıyor.": "Settings and the headphone page now fade in and out.",
