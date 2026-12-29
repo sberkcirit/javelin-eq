@@ -34,21 +34,42 @@
       <div id="editor" class="editor" hidden></div>
     </section>
     <aside>
-      <b id="gain"></b><small id="gainNote"></small>
-      <div class="fader"><span>Safe</span><input id="volume" type="range" min="-40" max="0" step="0.1" aria-label="Ses seviyesi, dB"></div>
+      <div class="columns names"><span>In</span><span id="outName">Out</span><b id="gain"></b></div>
+      <div class="columns mix">
+        <div id="in" class="meter"><i></i><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h11M10 8l4 4-4 4M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5"/></svg></div>
+        <button id="out" class="meter" aria-label="Out"><i></i><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 12h11M17 8l4 4-4 4M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5"/></svg></button>
+        <div class="fader"><input id="volume" type="range" min="-40" max="0" step="0.1" aria-label="Ses seviyesi, dB"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.2a8.2 8.2 0 0 1 0 11.6"/></svg></div>
+      </div>
     </aside>
+    <footer>
+      <button id="headroom" role="switch" aria-label="Safe Headroom"><i></i><span>Safe Headroom</span><b id="headroomText"></b></button>
+      <div id="wetBox"><span>Dry/Wet</span><b id="wetText"></b><input id="wet" type="range" min="0" max="100" step="1" aria-label="Dry/Wet"></div>
+    </footer>
     <button id="power" role="switch" aria-label="EQ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><b id="powerText"></b></button>
   </div>
 </main>
-<dialog id="phoneDialog" aria-labelledby="phoneTitle">
-  <header><h2 id="phoneTitle">Kulaklığını seç</h2><button id="phoneClose">Kapat</button></header>
-  <input id="phoneSearch" type="search" placeholder="Marka ya da model yaz" aria-label="Kulaklık ara" autocomplete="off" spellcheck="false">
-  <p id="phoneInfo" role="status"></p>
-  <ul id="phones"></ul>
-</dialog>
-<dialog id="settingsDialog" aria-labelledby="settingsTitle">
+<dialog id="phoneDialog" class="page" aria-labelledby="phoneTitle">
   <nav>
-    <button id="settingsClose"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3m4.5-4.5L3 8l4.5 4.5"/></svg>Uygulamaya dön</button>
+    <button id="phoneClose" class="back"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3m4.5-4.5L3 8l4.5 4.5"/></svg>Uygulamaya dön</button>
+    <h2 id="phoneTitle">Kulaklığını seç</h2>
+    <input id="phoneSearch" type="search" placeholder="Marka ya da model yaz" aria-label="Kulaklık ara" autocomplete="off" spellcheck="false">
+    <p id="phoneInfo" role="status"></p>
+    <ul id="brands" aria-label="Markalar"></ul>
+  </nav>
+  <div class="sections">
+    <div id="kinds" role="group" aria-label="Tür">
+      <button class="slot" data-kind="" aria-pressed="true">Hepsi</button>
+      <button class="slot" data-kind="over_the_ear">Kulak üstü</button>
+      <button class="slot" data-kind="in_ear">Kulak içi</button>
+      <button class="slot" data-kind="on_ear">Kulağa oturan</button>
+      <button class="slot" data-kind="earbuds">Klasik kulakiçi</button>
+    </div>
+    <ul id="phones"></ul>
+  </div>
+</dialog>
+<dialog id="settingsDialog" class="page" aria-labelledby="settingsTitle">
+  <nav>
+    <button id="settingsClose" class="back"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3m4.5-4.5L3 8l4.5 4.5"/></svg>Uygulamaya dön</button>
     <h2 id="settingsTitle">Ayarlar</h2>
     <button data-section="general">Genel</button>
     <button data-section="changelog">Değişiklik geçmişi</button>
@@ -100,6 +121,12 @@
       <article>
         <h4><time datetime="2026-12-29">29 Aralık 2026</time> · Javelin EQ</h4>
         <ul>
+          <li>Ayarlar ve kulaklık seçimi yumuşakça açılıp kapanıyor.</li>
+          <li>Kulaklık seçimi de Ayarlar gibi bütün pencereyi kaplıyor. Solda en bilinenleri logolarıyla başta olmak üzere markalar, üstte kulak içi ve kulak üstü gibi türler var.</li>
+          <li>Dry/Wet eklendi: EQ’nun ne kadarının uygulanacağını seçiyorsun. Çift tıklayınca %100’e dönüyor.</li>
+          <li>En alta Safe Headroom anahtarı eklendi. Açıkken ses Safe noktasını geçemiyor, EQ yüzünden taşmıyor. Kapatınca en üste kadar açabilirsin.</li>
+          <li>In ve Out göstergeleri eklendi: EQ’ya giren ve EQ’dan çıkan ses. Ses taşarsa Out kırmızı yanar, üstüne basınca söner.</li>
+          <li>Ses çubuğu sürüklerken hep Safe noktasına yapışıyor, fare tekerleği 0,1 dB’lik ince ayar yapıyor. Çift tıklayınca tam o noktaya gidiyor.</li>
           <li>Program kendini güncelleyebiliyor. Yeni sürüm çıkınca üstte Güncelle düğmesi beliriyor.</li>
           <li>Javelin EQ açık kaynak oldu. Kodun bağlantısı Hakkında bölümünde.</li>
           <li>Uygulama artık İngilizce de kullanılabiliyor. Dili Ayarlar’dan seçebilirsin.</li>

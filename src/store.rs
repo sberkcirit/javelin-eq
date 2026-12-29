@@ -98,9 +98,25 @@ fn save(dir: &Path, config: &str, state: &serde_json::Value) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether Equalizer APO is registered on an output, given its registry key.
+fn registered(device: &RegKey) -> bool {
+    const FX: &str = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}";
+    device.open_subkey_with_flags("FxProperties", KEY_READ | KEY_WOW64_64KEY).is_ok_and(|fx| {
+        [1, 2, 5, 6, 7].iter().any(|n| {
+            fx.get_value::<String, _>(format!("{FX},{n}"))
+                .is_ok_and(|v| APO_GUIDS.iter().any(|g| g.eq_ignore_ascii_case(&v)))
+        })
+    })
+}
+
+/// The same for an output's Windows id, which ends in the name of that key.
+pub fn has_eq(id: &str) -> bool {
+    let key = format!(r"{RENDER_KEY}\{}", id.rsplit('.').next().unwrap_or(id));
+    RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(key, KEY_READ | KEY_WOW64_64KEY).is_ok_and(|d| registered(&d))
+}
+
 #[tauri::command]
 pub fn outputs() -> Vec<String> {
-    const FX: &str = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}";
     const DEVICE_NAME: &str = "{b3f8fa53-0004-438e-9003-51a46e139bfc},6";
     let flags = KEY_READ | KEY_WOW64_64KEY;
     let Ok(render) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(RENDER_KEY, flags) else {
@@ -114,13 +130,7 @@ pub fn outputs() -> Vec<String> {
             if device.get_value::<u32, _>("DeviceState").ok()? != 1 {
                 return None;
             }
-            let eq = device.open_subkey_with_flags("FxProperties", flags).is_ok_and(|fx| {
-                [1, 2, 5, 6, 7].iter().any(|n| {
-                    fx.get_value::<String, _>(format!("{FX},{n}"))
-                        .is_ok_and(|v| APO_GUIDS.iter().any(|g| g.eq_ignore_ascii_case(&v)))
-                })
-            });
-            if !eq {
+            if !registered(&device) {
                 return None;
             }
             device.open_subkey_with_flags("Properties", flags).ok()?.get_value(DEVICE_NAME).ok()

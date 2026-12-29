@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as eq from "../ui/eq.js";
+import { LOGOS } from "../ui/brands.js";
 const db = JSON.parse(readFileSync(new URL("../ui/opra.json", import.meta.url), "utf8"));
 const hd600 = eq.toPhone(db.find((r) => r[0] === eq.HD600));
 const fresh = () => eq.initialState(hd600);
@@ -148,8 +149,14 @@ test("the volume slider and its safe point", () => {
     const st = { ...fresh(), match }, { safe } = eq.output(st);
     near(eq.output(st).preamp, safe, 1e-9);
     assert.ok(eq.overshoot(st) <= 1e-9);
-    for (const v of [-40, -20, safe, -3, 0]) near(eq.output(eq.setVolume(st, v)).preamp, v, 1e-9);
-    assert.ok(eq.overshoot(eq.setVolume(st, 0)) > 8);
+    // With Safe Headroom on, nothing gets above the safe point.
+    for (const v of [-40, -20, safe, -3, 0]) near(eq.output(eq.setVolume(st, v)).preamp, Math.min(v, safe), 1e-9);
+    const free = eq.setHeadroom(st, false);
+    near(eq.output(free).preamp, safe, 1e-9);
+    for (const v of [-40, -20, safe, -3, 0]) near(eq.output(eq.setVolume(free, v)).preamp, v, 1e-9);
+    assert.ok(eq.overshoot(eq.setVolume(free, 0)) > 8);
+    near(eq.output(eq.setHeadroom(eq.setVolume(free, 0), true)).preamp, safe, 1e-9);
+    near(eq.output(eq.setHeadroom(eq.setVolume(free, -20), true)).preamp, -20, 1e-9);
     // Left on the safe point, it stays safe on every other profile.
     const kept = eq.setVolume(st, safe);
     for (const p of st.phone.profiles) assert.ok(eq.overshoot({ ...kept, a: p.id }) <= 1e-9);
@@ -167,4 +174,29 @@ test("text that would change the sound is never dropped silently", () => {
     assert.deepEqual(eq.parse(`${line}\n${ok}`).skipped, []);
   assert.equal(eq.parse(ok.replace("-2.7", "\u22122,7")).bands[0].gain, -2.7);
   assert.ok(Object.is(eq.parse(ok).preamp, 0));
+});
+
+test("dry/wet scales the profile and its safe point", () => {
+  const full = fresh(), at = (wet) => ({ ...full, wet });
+  assert.equal(eq.render(at(1)), eq.render(full)); // settings saved before it existed
+  assert.match(eq.render(at(0.5)), /Filter: ON PK Fc 20 Hz Gain 2 dB/); // 4 dB in the profile
+  near(eq.output(at(0.5)).safe, eq.output(full).safe / 2, 0.1);
+  for (const match of [true, false]) for (let w = 0; w <= 1; w += 0.05) assert.ok(eq.overshoot({ ...at(w), match }) < 0.01);
+  near(eq.output(at(0)).safe, 0);
+  assert.ok(eq.response(eq.output(at(0)).profile.bands, eq.GRID).every((g) => Math.abs(g) < 1e-9));
+  assert.equal(full.phone.profiles[0].bands[0].gain, 4); // the profile itself is untouched
+  const lp = { preamp: 0, bands: [{ type: "LP", fc: 100, gain: 0, q: 0.7, on: true }] };
+  assert.deepEqual([0, 0.5].map((w) => eq.mix(lp, w).bands.length), [0, 1]);
+});
+
+test("the brands follow the search", () => {
+  const db = [["a", "Sony", "WH-1"], ["b", "Sennheiser", "HD 650"], ["c", "AKG", "K 650"], ["d", "Sony", "MDR"], ["e", "Daiso", "X"]];
+  const list = (q) => eq.brands(db, q, eq.search(db, q));
+  assert.deepEqual(list(""), ["AKG", "Sennheiser", "Sony", "Daiso"]);
+  const all = new Set(JSON.parse(readFileSync(new URL("../ui/opra.json", import.meta.url), "utf8")).map((r) => r[1]));
+  assert.deepEqual(eq.KNOWN.filter((b) => !all.has(b) || !LOGOS[b]), []);
+  assert.deepEqual(Object.keys(LOGOS).filter((b) => !eq.KNOWN.includes(b)), []);
+  assert.deepEqual(list("so"), ["Sony", "Daiso"]);
+  assert.deepEqual(list("650"), ["AKG", "Sennheiser"]);
+  assert.deepEqual(list("zzz"), []);
 });

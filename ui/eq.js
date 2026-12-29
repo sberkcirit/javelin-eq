@@ -23,8 +23,8 @@ export function toPhone([id, brand, model, kind, rows]) {
 export const clamp = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
 
 // Same formulas as BiQuad.cpp in Equalizer APO. Returns [b0, b1, b2, a1, a2].
-export function coefs({ type, fc, gain, q }) {
-  const A = 10 ** (gain / 40), w = (2 * Math.PI * fc) / FS, c = Math.cos(w);
+export function coefs({ type, fc, gain, q }, fs = FS) {
+  const A = 10 ** (gain / 40), w = (2 * Math.PI * fc) / fs, c = Math.cos(w);
   const alpha = Math.sin(w) / (2 * q), beta = 2 * Math.sqrt(A) * alpha;
   let b0, b1, b2, a0, a1, a2;
   if (type === "PK") {
@@ -54,7 +54,7 @@ function power([b0, b1, b2, a1, a2], f) {
 const dB = (p) => 10 * Math.log10(p);
 
 export function response(bands, freqs) {
-  const cs = bands.filter((b) => b.on).map(coefs);
+  const cs = bands.filter((b) => b.on).map((b) => coefs(b));
   return freqs.map((f) => cs.reduce((sum, c) => sum + dB(power(c, f)), 0));
 }
 
@@ -89,15 +89,25 @@ export function matchedPreamp(p, group) {
 export const allProfiles = (st) => [...st.custom.filter((c) => c.phone === st.phone.id), ...st.phone.profiles];
 export const find = (st, id) => allProfiles(st).find((p) => p.id === id) ?? NONE;
 
-// `safe` is the highest gain that cannot clip. `trim` is how far the volume slider is from it:
-// 0 stays on the safe point of every profile, above 0 gives up the headroom.
-export function output(st) {
-  const chosen = find(st, st.a), p = st.power ? chosen : NONE;
-  const safe = st.match ? matchedPreamp(p, [chosen, NONE]) : ceiling(p);
-  return { profile: p, safe, preamp: clamp(safe + (st.trim ?? 0), [VOLUME_MIN, 0]) };
+// Dry/Wet: how much of the profile is used, from 0 to 1. A low pass has no gain to scale, so it is either there or not.
+export function mix(p, wet = 1) {
+  if (wet === 1) return p;
+  const bands = p.bands.filter((b) => wet || b.type !== "LP").map((b) => ({ ...b, gain: Math.round(b.gain * wet * 100) / 100 }));
+  return { ...p, preamp: p.preamp * wet, bands };
 }
+
+// `safe` is the highest gain that cannot clip. `trim` is how far the volume slider is from it:
+// 0 stays on the safe point of every profile. Above 0 gives up the headroom, which only happens with `unlimited`.
+export function output(st) {
+  const chosen = mix(find(st, st.a), st.wet), p = st.power ? chosen : NONE;
+  const safe = st.match ? matchedPreamp(p, [chosen, NONE]) : ceiling(p);
+  return { profile: p, safe, preamp: clamp(safe + limited(st, st.trim ?? 0), [VOLUME_MIN, 0]) };
+}
+const limited = (st, trim) => (st.unlimited ? trim : Math.min(trim, 0));
+// The Safe Headroom switch. Either way the sound starts at the safe point or below it.
+export const setHeadroom = (st, on) => ({ ...st, unlimited: !on, trim: Math.min(st.trim ?? 0, 0) });
 export const VOLUME_MIN = -40;
-export const setVolume = (st, dB) => ({ ...st, trim: clamp(dB, [VOLUME_MIN, 0]) - output(st).safe });
+export const setVolume = (st, dB) => ({ ...st, trim: limited(st, clamp(dB, [VOLUME_MIN, 0]) - output(st).safe) });
 // How far the sound can go over full scale, in dB (0 or less is safe).
 export function overshoot(st) { const o = output({ ...st, power: true }); return o.preamp + peak(o.profile); }
 
@@ -167,6 +177,15 @@ export function search(db, query) {
   const score = (e) => (e.model === q || e.all === q ? 0 : e.model.startsWith(q) || e.all.startsWith(q) ? 1 : 2);
   return index.get(db).filter((e) => words.every((w) => e.all.includes(w)))
     .sort((x, y) => score(x) - score(y) || x.all.length - y.all.length).map((e) => e.row);
+}
+// The brands most people know.
+export const KNOWN = ["AKG", "Apple", "Audio-Technica", "Beats", "Beyerdynamic", "Bose", "HyperX", "JBL", "Logitech", "Marshall", "Razer", "Samsung", "Sennheiser", "Shure", "Sony", "SteelSeries"];
+// The brands to list for a search: those named like it, else those of the headphones it found. Without one: all, the known ones first.
+export function brands(db, query, found) {
+  const all = [...new Set(db.map((row) => row[1]))].sort((x, y) => x.localeCompare(y, "en")), q = plain(query);
+  if (!q) return [...all.filter((b) => KNOWN.includes(b)), ...all.filter((b) => !KNOWN.includes(b))];
+  const starts = (b) => plain(b).startsWith(q), named = all.filter((b) => plain(b).includes(q)).sort((x, y) => starts(y) - starts(x)), has = new Set(found.map((row) => row[1]));
+  return named.length ? named : all.filter((b) => has.has(b));
 }
 
 // The measured sound of the headphone, for the profile in use: the measurement the profile was made from

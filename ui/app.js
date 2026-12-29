@@ -1,4 +1,5 @@
 import * as eq from "./eq.js";
+import { LOGOS } from "./brands.js";
 import { lang, setLang, t, tError, profileName } from "./lang.js";
 
 // In a plain browser (no Tauri) the app runs against localStorage, for UI work only.
@@ -45,6 +46,7 @@ function edited() {
 }
 function save() {
   if (!ready) return;
+  quiet = performance.now() + 500; clip(false);
   dirty = true;
   clearTimeout(timer);
   timer = setTimeout(flush, 80);
@@ -104,9 +106,18 @@ function remove(p) {
 const KINDS = { in_ear: "Kulak içi", over_the_ear: "Kulak üstü", on_ear: "Kulağa oturan", earbuds: "Klasik kulakiçi" };
 let database;
 const loadDatabase = () => (database ??= fetch("opra.json").then((r) => r.json()).catch((e) => { database = null; throw e; }));
+let brand, kind = ""; // brand: null is none, undefined is that of the headphone in use
+function setKind(name) {
+  kind = name;
+  for (const b of document.querySelectorAll("#kinds button")) b.setAttribute("aria-pressed", b.dataset.kind === kind);
+}
 async function openPicker() {
+  brand = undefined; setKind("");
+  $("brands").replaceChildren(); // drawn anew, so that it starts at the brand
   $("phoneSearch").value = "";
-  if (!$("phoneDialog").open) $("phoneDialog").showModal();
+  document.querySelector("main").inert = true;
+  await loadDatabase().catch(() => {}); // the list is there before the page fades in
+  if (!$("phoneDialog").open) $("phoneDialog").show();
   $("phoneSearch").focus();
   await drawPhones();
 }
@@ -114,13 +125,45 @@ async function drawPhones() {
   const list = $("phones"), info = $("phoneInfo");
   let db;
   try { db = await loadDatabase(); } catch { info.textContent = t("Kulaklık listesi açılamadı."); return; }
-  const q = $("phoneSearch").value, found = eq.search(db, q);
-  const rows = q.trim() ? found.slice(0, 60) : [st.phone.id, ...Object.keys(st.picks).reverse()].map((id) => db.find((r) => r[0] === id)).filter(Boolean);
-  info.textContent = !q.trim() ? t("{n} kulaklık içinde ara.", { n: fmt(db.length) })
-    : !found.length ? t("Bulunamadı. Daha kısa yazmayı dene.")
+  const q = $("phoneSearch").value.trim(), fits = (r) => !kind || r[3] === kind;
+  if (brand === undefined) brand = db.find((r) => r[0] === st.phone.id)?.[1] ?? null;
+  const hits = q ? eq.search(db, q) : db, all = hits.filter(fits), found = brand ? all.filter((r) => r[1] === brand) : all;
+  drawBrands(eq.brands(db, q, hits), !q);
+  const rows = brand ? found : q || kind ? found.slice(0, 60) : [st.phone.id, ...Object.keys(st.picks).reverse()].map((id) => db.find((r) => r[0] === id)).filter(Boolean);
+  info.textContent = !q && !brand && !kind ? t("{n} kulaklık içinde ara.", { n: fmt(db.length) })
+    : !found.length ? ""
     : found.length > rows.length ? t("{n} sonuç var, ilk {m} tanesi görünüyor.", { n: fmt(found.length), m: rows.length })
     : found.length === 1 ? t("1 sonuç") : t("{n} sonuç", { n: found.length });
-  list.replaceChildren(...rows.map(phoneRow));
+  list.replaceChildren(...rows.length ? rows.map(phoneRow) : [el("li", { className: "none", role: "status", textContent: t("Sonuç yok") })]);
+  list.parentElement.scrollTop = 0;
+  if (!q) list.querySelector("[aria-current=true]")?.scrollIntoView({ block: "center" });
+}
+function logo(name) {
+  const [width, height, viewBox, d] = LOGOS[name] ?? [];
+  const icon = el("i");
+  if (d) icon.append(svg("svg", { width, height, viewBox, "aria-hidden": "true" }));
+  icon.firstChild?.append(svg("path", { d }));
+  return icon;
+}
+function drawBrands(names, grouped) {
+  const list = $("brands"), buttonOf = (name) => list.querySelectorAll("button")[names.indexOf(name)], view = grouped + names.join("\n");
+  if (list.view !== view || !list.children.length) {
+    list.view = view;
+    const logos = !grouped && names.some((name) => LOGOS[name]); // in a search every row keeps the place of a logo
+    list.replaceChildren(...names.map((name) => el("li", {}, el("button", { onclick: () => { brand = brand === name ? null : name; drawPhones(); } }, ...logos || (grouped && LOGOS[name]) ? [logo(name)] : [], name))));
+    if (grouped) {
+      const title = (text) => el("li", { className: "title", textContent: t(text) });
+      list.prepend(title("Bilinen markalar"));
+      list.querySelectorAll("button")[names.findIndex((b) => !eq.KNOWN.includes(b))]?.parentElement.before(title("Diğer markalar"));
+    }
+    list.scrollTop = 0;
+    // Starts at the chosen brand. For a well-known one it only goes as far as needed, so the others stay in view.
+    const own = buttonOf(brand)?.getBoundingClientRect(), box = list.getBoundingClientRect();
+    if (own && own.bottom > box.bottom) list.scrollTop = eq.KNOWN.includes(brand) ? own.bottom - box.bottom + 12 : own.top - box.top;
+  }
+  // One stop for the Tab key, the arrows do the rest.
+  const buttons = [...list.querySelectorAll("button")], at = Math.max(names.indexOf(brand), 0);
+  buttons.forEach((b, i) => { b.setAttribute("aria-current", names[i] === brand); b.tabIndex = i === at ? 0 : -1; });
 }
 function phoneRow(r) {
   const here = r[0] === st.phone.id, count = r[4].length + (r[0] === eq.HD600) + st.custom.filter((c) => c.phone === r[0]).length;
@@ -173,24 +216,78 @@ function drawVolume() {
   slider.setAttribute("aria-valuetext", signed(o.preamp));
   slider.parentElement.style.setProperty("--safe", o.safe / eq.VOLUME_MIN);
   $("gain").textContent = fmt(Math.abs(o.preamp) < 0.05 ? 0 : o.preamp);
-  $("gainNote").textContent = over > 0.1 ? t("{n} dB taşabilir", { n: fmt(over) }) : "dB";
   slider.closest("aside").classList.toggle("over", over > 0.1);
+  slider.closest("aside").classList.toggle("limited", !st.unlimited);
+  $("headroom").setAttribute("aria-checked", !st.unlimited);
+  $("headroomText").textContent = t(st.unlimited ? "Kapalı" : "Açık");
+  const wet = Math.round((st.wet ?? 1) * 100);
+  $("wetText").textContent = lang === "en" ? wet + "%" : "%" + wet;
+  $("wet").value = wet; $("wet").style.setProperty("--wet", wet / 100);
 }
 function volume(dB) { st = eq.setVolume(st, dB); drawVolume(); save(); }
-// Dragged in from afar, the slider snaps to the safe point. Grabbed near it, it moves freely.
-let snap = false;
-const fromSafe = (dB) => Math.abs(dB - eq.output(st).safe);
-$("volume").onpointerdown = () => { snap = fromSafe($("volume").valueAsNumber) > 2; };
-$("volume").oninput = () => {
-  const dB = $("volume").valueAsNumber;
-  volume(snap && fromSafe(dB) < 1 ? eq.output(st).safe : dB);
+// Dragging always snaps to the safe point; the wheel does the fine steps around it.
+const SNAP = 10, THUMB = 18; // px
+let grab = null;
+$("volume").onmousedown = (e) => { if (!e.button) e.preventDefault(); }; // the browser's own dragging
+$("volume").onpointerdown = (e) => {
+  if (e.button) return;
+  const slider = $("volume"), box = slider.getBoundingClientRect(), px = (box.height - THUMB) / -eq.VOLUME_MIN; // in a dB
+  const zero = box.top + THUMB / 2, off = e.clientY - (zero - eq.output(st).preamp * px); // from the middle of the thumb
+  const onThumb = Math.abs(off) <= THUMB / 2;
+  grab = { px, zero: zero + (onThumb ? off : 0) };
+  slider.setPointerCapture(e.pointerId);
+  if (!onThumb) slider.onpointermove(e);
 };
-$("volume").onpointerup = $("volume").onpointercancel = () => { snap = false; $("volume").blur(); }; // Space goes back to switching the EQ
+$("volume").onpointermove = (e) => {
+  if (!grab) return;
+  const dB = (grab.zero - e.clientY) / grab.px, { safe } = eq.output(st);
+  volume(Math.abs(dB - safe) * grab.px <= SNAP ? safe : Math.round(dB * 10) / 10);
+};
+$("volume").onpointerup = $("volume").onpointercancel = $("volume").onlostpointercapture = () => { grab = null; };
+$("volume").oninput = () => volume($("volume").valueAsNumber); // keyboard
 $("volume").closest("aside").addEventListener("wheel", (e) => {
   e.preventDefault();
-  if (e.deltaY) volume(Math.round((eq.output(st).preamp - Math.sign(e.deltaY) * 0.1) * 10) / 10);
+  if (!e.deltaY) return;
+  const { preamp, safe } = eq.output(st), dB = Math.round((preamp - Math.sign(e.deltaY) * 0.1) * 10) / 10;
+  volume(Math.abs(dB - safe) < 0.05 ? safe : dB); // the safe point itself has more digits
 }, { passive: false });
 $("volume").ondblclick = () => volume(eq.output(st).safe);
+$("headroom").onclick = (e) => {
+  st = eq.setHeadroom(st, st.unlimited); drawVolume(); save();
+  if (e.detail) $("headroom").blur(); // the space key stays with the EQ switch
+};
+
+// --- dry/wet ------------------------------------------------------------------
+function setWet(percent) { st.wet = eq.clamp(percent, [0, 100]) / 100; edited(); }
+$("wet").oninput = () => setWet($("wet").valueAsNumber);
+$("wet").ondblclick = () => setWet(100);
+$("wetBox").addEventListener("wheel", (e) => {
+  e.preventDefault();
+  if (e.deltaY) setWet($("wet").valueAsNumber - Math.sign(e.deltaY));
+}, { passive: false });
+
+// --- the In and Out levels -----------------------------------------------------
+const FLOOR = -60, FALL = 30; // dB, dB a second
+const bars = [...document.querySelectorAll(".meter i")], levels = bars.map(() => FLOOR);
+let rate = eq.FS, asked = 0, quiet = 0; // until `quiet` the sound may still be from the previous setting
+const clip = (on) => $("out").classList.toggle("clip", on);
+$("out").onclick = $("outName").onclick = () => { clip(false); $("out").blur(); };
+async function meter(now) {
+  if (now - asked < 30) return void requestAnimationFrame(meter);
+  const o = eq.output(st), fall = Math.min(1, (now - asked) / 1000) * FALL; asked = now;
+  // A low pass cannot be undone, so with one In misses what it cut.
+  const bands = o.profile.bands.filter((b) => b.on && b.type !== "LP").map((b) => eq.coefs(b, rate));
+  const m = await invoke("meter", { gain: 10 ** (o.preamp / 20), bands }).catch(() => null);
+  if (m?.rate) rate = m.rate;
+  const peaks = m ? [...m.before, ...m.after] : [0, 0, 0, 0];
+  bars.forEach((bar, i) => {
+    const next = Math.max(FLOOR, levels[i] - fall, Math.min(0, 20 * Math.log10(peaks[i])));
+    if (next !== levels[i]) bar.style.setProperty("--level", (levels[i] = next) / -FLOOR * 100 + 100 + "%");
+  });
+  // Above the safe point Windows may hold the sound just under full scale.
+  if (now > quiet && Math.max(peaks[2], peaks[3]) >= (eq.overshoot(st) > 0.1 ? 0.985 : 1)) clip(true);
+  requestAnimationFrame(meter); // stops with the window out of sight
+}
 
 // --- drawing --------------------------------------------------------------
 function draw() { drawLists(); drawProfiles(); drawVolume(); drawEditor(); drawGraph(); }
@@ -291,7 +388,8 @@ async function loadMeasurements() {
 }
 // Lines to draw, back to front: { cls, name, note, data }. Switching the EQ off only fades its lines.
 function graphLines(freqs) {
-  const p = current(), m = measurements && eq.measured(measurements, st.phone, p);
+  const own = current(), m = measurements && eq.measured(measurements, st.phone, own);
+  const p = editing && !own.builtin ? own : eq.mix(own, st.wet); // the editor is about the whole profile
   const gain = eq.response(p.bands, freqs), fix = { cls: "fix", name: t("Düzeltme"), data: gain };
   if (!m) return [fix];
   const raw = m.raw(freqs);
@@ -422,13 +520,20 @@ function openSettings(open) {
   else { $("settingsDialog").close(); $("settings").focus(); }
 }
 $("settings").onclick = () => openSettings(true);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("settingsDialog").open) openSettings(false); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || document.querySelector(":popover-open")) return; // an open menu closes first
+  if ($("settingsDialog").open) openSettings(false);
+  $("phoneDialog").close();
+});
 $("settingsClose").onclick = () => openSettings(false);
 $("phoneClose").onclick = () => $("phoneDialog").close();
-$("phoneSearch").oninput = drawPhones;
+$("phoneDialog").onclose = () => { document.querySelector("main").inert = false; $("phone").focus(); };
+$("phoneSearch").oninput = () => { brand = $("phoneSearch").value.trim() ? null : undefined; drawPhones(); };
+for (const b of document.querySelectorAll("#kinds button")) b.onclick = () => { setKind(b.dataset.kind); drawPhones(); };
 for (const page of ["opra", "source"]) $(page).onclick = () => invoke("open_page", { page }).catch(() => {});
 $("phoneDialog").onkeydown = (e) => {
-  const all = [...$("phones").querySelectorAll(".pick")], i = all.indexOf(document.activeElement);
+  const list = $("brands").contains(document.activeElement) ? $("brands") : $("phones");
+  const all = [...list.querySelectorAll("button")], i = all.indexOf(document.activeElement);
   if (e.key === "Enter" && e.target === $("phoneSearch")) { e.preventDefault(); if (e.target.value.trim()) all[0]?.click(); }
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
   e.preventDefault();
@@ -568,6 +673,11 @@ async function start() {
     if ("headroom" in st) { delete st.headroom; delete st.trim; } // an earlier build had a switch for it
     st = eq.single(st);
     ready = true;
+    if (st.unlimited === undefined && st.trim > 0) { // from before the Safe Headroom switch
+      const old = { ...st, unlimited: true };
+      if (st.trim > 0.15) st = old; // clearly wanted: it stays as loud as it was
+      else { st.trim = 0; if (sound(d.config) === sound(eq.render(old))) { d.config = eq.render(st); save(); } }
+    }
     if (st.theme) { setTheme(st.theme); localStorage.setItem("theme", st.theme); }
     else if (localStorage.getItem("theme")) { st.theme = localStorage.getItem("theme"); if (d.state && sound(d.config) === sound(eq.render(st))) save(); }
     if (!outputs.length) notice("EQ hiçbir ses çıkışında kurulu değil. Kulaklığını taktığın çıkışı işaretle.", "Çıkış seç", chooseOutputs, "output");
@@ -579,6 +689,7 @@ async function start() {
   document.querySelector(".body").inert = document.querySelector(".main-header").inert = !ready;
   if (!st) return;
   draw(); showUsed();
+  if (!asked) meter(performance.now());
   if (first) openPicker();
   const row = (await loadDatabase().catch(() => [])).find((r) => r[0] === st.phone.id); // the list may have grown since it was saved
   if (row) { st = eq.refresh(st, row); drawProfiles(); }

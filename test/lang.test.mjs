@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -36,7 +37,7 @@ test("no English text is left with Turkish letters, and values survive", () => {
 test("switching the language", () => {
   const p = { name: "crinacle ölçümü (2020)", builtin: true };
   setLang("en");
-  assert.equal(t("{n} dB taşabilir", { n: "5.3" }), "may clip by 5.3 dB");
+  assert.equal(t("{n} profil", { n: 5 }), "5 profiles");
   assert.equal(tError("Ayar dosyası yazılamadı: Access is denied. (os error 5)"), "Could not write the settings file: Access is denied. (os error 5)");
   assert.equal(profileName(p), "crinacle measurement (2020)");
   assert.equal(profileName({ ...p, builtin: undefined }), p.name);
@@ -46,4 +47,11 @@ test("switching the language", () => {
   setLang("tr");
   assert.equal(profileName(p), p.name);
   assert.equal(t("EQ açık"), "EQ açık");
+});
+
+test("the window's scripts parse", () => {
+  for (const f of ["app", "eq", "lang"]) {
+    const run = spawnSync(process.execPath, ["--input-type=module", "--check"], { input: readFileSync(new URL(`../ui/${f}.js`, import.meta.url)) });
+    assert.equal(run.status, 0, `${f}.js: ${run.stderr}`);
+  }
 });

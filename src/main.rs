@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod autostart;
+mod meter;
 mod store;
 mod update;
 
@@ -60,8 +61,9 @@ fn open_window(app: &AppHandle) {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
-        .invoke_handler(tauri::generate_handler![store::load, store::apply, store::outputs, store::choose_outputs, open_page, tray_menu, autostart::autostart, update::update_check, update::update_install])
+        .invoke_handler(tauri::generate_handler![store::load, store::apply, store::outputs, store::choose_outputs, open_page, tray_menu, autostart::autostart, meter::meter, update::update_check, update::update_install])
         .manage(update::Updater::default())
+        .manage(meter::Meter::default())
         .setup(|app| {
             let names = if store::english() { ["Open", "Quit"] } else { ["Aç", "Çık"] };
             let open = MenuItem::with_id(app, "open", names[0], true, None::<&str>)?;
