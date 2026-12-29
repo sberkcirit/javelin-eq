@@ -80,21 +80,20 @@ export function loudness(p) {
 // Safe headroom: the profile's own preamp, lowered further if its highest peak would still clip.
 const ceiling = (p) => Math.min(p.preamp, -peak(p));
 
-// One loudness that A, B and "off" can all reach without clipping.
+// One loudness that every profile in the group can reach without clipping.
 export function matchedPreamp(p, group) {
   const target = Math.min(...group.map((g) => loudness(g) + ceiling(g)));
   return target - loudness(p);
 }
 
-export const allProfiles = (st) => [NONE, ...st.custom.filter((c) => c.phone === st.phone.id), ...st.phone.profiles];
+export const allProfiles = (st) => [...st.custom.filter((c) => c.phone === st.phone.id), ...st.phone.profiles];
 export const find = (st, id) => allProfiles(st).find((p) => p.id === id) ?? NONE;
 
 // `safe` is the highest gain that cannot clip. `trim` is how far the volume slider is from it:
 // 0 stays on the safe point of every profile, above 0 gives up the headroom.
 export function output(st) {
-  const a = find(st, st.a), b = find(st, st.b);
-  const p = st.power ? (st.active === "a" ? a : b) : NONE;
-  const safe = st.match ? matchedPreamp(p, [a, b, NONE]) : ceiling(p);
+  const chosen = find(st, st.a), p = st.power ? chosen : NONE;
+  const safe = st.match ? matchedPreamp(p, [chosen, NONE]) : ceiling(p);
   return { profile: p, safe, preamp: clamp(safe + (st.trim ?? 0), [VOLUME_MIN, 0]) };
 }
 export const VOLUME_MIN = -40;
@@ -119,30 +118,27 @@ export function render(st) {
 // One profile as text, for the clipboard. "Metinden al" reads it back.
 export const text = (phone, p) => write([[phoneTitle(phone), p.name, p.source].filter(Boolean).join(" - ")], p, p.builtin ? ceiling(p) : p.preamp);
 
-export const initialState = (phone) => usePhone({ version: 2, power: true, match: true, compare: false, custom: [], picks: {} }, phone);
+export const initialState = (phone) => usePhone({ version: 2, power: true, match: true, custom: [], picks: {} }, phone);
 
 // Switches the headphone and brings back what was last chosen for it.
 export function usePhone(st, phone) {
   const picks = { ...st.picks };
-  if (st.phone) picks[st.phone.id] = { a: st.a, b: st.b, active: st.active, title: phoneTitle(st.phone) };
-  const last = picks[phone.id] ? { ...picks[phone.id] } : { a: phone.profiles[0]?.id ?? "none", b: "none", active: "a" };
+  if (st.phone) picks[st.phone.id] = { a: st.a, title: phoneTitle(st.phone) };
+  const last = picks[phone.id], wanted = last?.[last.active ?? "a"]; // A/B comparison, now gone, kept two and which one played
   delete picks[phone.id];
-  const has = (id) => id === "none" || [...phone.profiles, ...st.custom].some((p) => p.id === id);
-  if (!has(last.a)) last.a = phone.profiles[0]?.id ?? "none";
-  if (!has(last.b)) last.b = "none";
-  return single({ ...st, phone, picks, a: last.a, b: last.b, active: last.active });
+  const found = [...phone.profiles, ...st.custom].find((p) => p.id === wanted) ?? phone.profiles[0];
+  return { ...st, phone, picks, a: found.id };
 }
 // Takes the newer profile list from the database, but keeps the profiles in use exactly as they are.
 export function refresh(st, row) {
-  const phone = toPhone(row), used = st.phone.profiles.filter((p) => p.id === st.a || p.id === st.b);
+  const phone = toPhone(row), used = st.phone.profiles.filter((p) => p.id === st.a);
   const kept = phone.profiles.map((p) => used.find((u) => u.id === p.id) ?? p);
   return { ...st, phone: { ...phone, profiles: [...kept, ...used.filter((u) => !kept.includes(u))] } };
 }
-// Without A/B there is one profile, in slot A, and "no EQ" is the switch rather than a profile.
-export function single(st) {
-  if (st.compare) return st;
-  const a = find(st, st[st.active]).id, none = a === "none" && st.phone.profiles.length > 0;
-  return { ...st, compare: false, active: "a", b: "none", a: none ? st.phone.profiles[0].id : a, power: st.power && !none };
+// Settings saved while there was an A/B comparison keep the profile that was playing. "No EQ" is the switch, not a profile.
+export function single({ b, active, compare, ...st }) {
+  const id = find(st, active === "b" ? b : st.a).id, none = id === "none";
+  return { ...st, a: none ? st.phone.profiles[0].id : id, power: st.power && !none };
 }
 export const phoneTitle = (p) => `${p.brand} ${p.model}`.trim();
 
@@ -193,19 +189,23 @@ export function parse(text) {
   const bands = [], skipped = [];
   let preamp = null;
   for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim().replace(/,/g, ".");
+    const line = raw.trim().replace(/,/g, ".").replace(/\u2212/g, "-");
     let m = line.match(/^Preamp:\s*([-+\d.]+)\s*dB/i);
     if (m && Number.isFinite(+m[1])) { preamp = clamp(+m[1], LIMITS.preamp); continue; }
     m = line.match(/^Filter[^:]*:\s*(ON|OFF)\s+(\w+)/i);
-    if (!m) continue;
+    if (!m) {
+      // Other commands that change the sound; leaving them out silently would give a different EQ.
+      if (/^(GraphicEQ|Convolution|Include|Copy|Delay|LoudnessCorrection|VSTPlugin|Channel(?!:\s*all\s*$))\s*:/i.test(line)) skipped.push(raw.trim());
+      continue;
+    }
     const get = (re) => { const v = line.match(re); return v ? Number(v[1]) : NaN; };
     const type = { PK: "PK", PEQ: "PK", LSC: "LSC", HSC: "HSC", LP: "LP", LPQ: "LP" }[m[2].toUpperCase()];
     const b = { type, fc: get(/\sFc\s+([\d.]+)\s*Hz/i), gain: get(/\sGain\s+([-+\d.]+)\s*dB/i), q: get(/\sQ\s+([\d.]+)/i), on: m[1].toUpperCase() === "ON" };
     if (type === "LP") { b.gain = 0; if (Number.isNaN(b.q)) b.q = 0.707; }
     const inside = ["fc", "gain", "q"].every((k) => Number.isFinite(b[k]) && b[k] === clamp(b[k], LIMITS[k]));
     if (type && inside) bands.push(b);
-    else if (m[2].toLowerCase() !== "none") skipped.push(raw.trim());
+    else if (m[1].toUpperCase() === "ON" && m[2].toLowerCase() !== "none") skipped.push(raw.trim());
   }
-  if (preamp === null) preamp = -Math.ceil(peak({ bands }) * 10) / 10;
+  if (preamp === null) preamp = clamp(-Math.ceil(peak({ bands }) * 10) / 10 || 0, LIMITS.preamp);
   return { bands, preamp, skipped };
 }

@@ -31,7 +31,7 @@ const hz = (f) => (f >= 1000 ? fmt(f / 1000, 2) + " kHz" : fmt(f, 0) + " Hz");
 
 let st = null;
 let outputs = [], ready = false, selected = -1, timer = 0, writing = false, dirty = false;
-const current = () => eq.find(st, st[st.active]);
+const current = () => eq.find(st, st.a);
 
 // --- saving ---------------------------------------------------------------
 function changed() {
@@ -73,8 +73,7 @@ function notice(text, action, run, kind = "") {
 }
 
 // --- actions --------------------------------------------------------------
-function pick(slot) { st.active = slot; st.power = true; selected = -1; changed(); }
-function use(id) { st[st.active] = id; st.power = true; selected = -1; changed(); }
+function use(id) { st.a = id; st.power = true; selected = -1; changed(); }
 function addProfile(name, bands, preamp) {
   const id = "p" + Date.now().toString(36);
   st.custom.push({ id, phone: st.phone.id, name, bands: structuredClone(bands), preamp });
@@ -87,13 +86,18 @@ function freeName(base) {
   return name;
 }
 function remove(p) {
-  const before = structuredClone(st);
+  const { a, power } = st, at = st.custom.indexOf(p);
   st.custom = st.custom.filter((c) => c.id !== p.id);
   editing = false;
-  for (const s of ["a", "b"]) if (st[s] === p.id) st[s] = st.compare ? "none" : st.phone.profiles[0].id;
+  if (a === p.id) st.a = st.phone.profiles[0].id;
   selected = -1;
   changed();
-  notice(() => t("“{x}” silindi.", { x: p.name }), "Geri al", () => { st = before; changed(); }, "undo");
+  notice(() => t("“{x}” silindi.", { x: p.name }), "Geri al", () => {
+    // Only the profile comes back: the volume or language may have changed since.
+    st.custom.splice(at, 0, p);
+    if (p.phone === st.phone.id) Object.assign(st, { a, power });
+    changed();
+  }, "undo");
 }
 
 // --- choosing a headphone ---------------------------------------------------
@@ -122,7 +126,7 @@ function phoneRow(r) {
   const here = r[0] === st.phone.id, count = r[4].length + (r[0] === eq.HD600) + st.custom.filter((c) => c.phone === r[0]).length;
   return el("li", {
     select: () => { if (!here) choose(r); },
-    copy: () => { const s = here ? st : eq.usePhone(st, eq.toPhone(r)); return asText(s.phone, eq.find(s, s[s.active])); },
+    copy: () => { const s = here ? st : eq.usePhone(st, eq.toPhone(r)); return asText(s.phone, eq.find(s, s.a)); },
   }, el("button", { className: "pick", onclick: () => choose(r), "aria-current": here },
     el("span", {}, el("b", { textContent: r[2] }), el("small", { textContent: `${r[1]} · ${t(KINDS[r[3]] ?? "Kulaklık")}` })),
     el("small", { className: "count", textContent: count === 1 ? t("1 profil") : t("{n} profil", { n: count }) })));
@@ -132,7 +136,7 @@ function choose(row) {
   $("phoneDialog").close();
   if (row[0] === st.phone.id) return;
   st = eq.usePhone(st, eq.toPhone(row));
-  st.power = true; selected = -1;
+  st.power = true; selected = -1; editing = false;
   changed();
   showUsed();
 }
@@ -140,13 +144,12 @@ function choose(row) {
 // --- the profiles of the headphone, under the graph -------------------------
 function drawProfiles() {
   const list = $("profiles"), top = list.scrollTop, focused = list.contains(document.activeElement);
-  const best = st.phone.profiles[0]?.id, used = st[st.active];
-  list.replaceChildren(...eq.allProfiles(st).filter((p) => p.id !== "none" || st.compare).map((p) => {
+  const best = st.phone.profiles[0]?.id, used = st.a;
+  list.replaceChildren(...eq.allProfiles(st).map((p) => {
     const b = el("button", { role: "radio", "aria-checked": p.id === used, onclick: () => use(p.id) }, el("i"), el("span", { textContent: profileName(p) }));
     if (p.id === best) b.append(el("small", { className: "best", textContent: t("Önerilen") }));
-    if (st.compare) for (const s of ["a", "b"]) if (st[s] === p.id) b.append(el("em", { className: `tag ${s}`, textContent: s.toUpperCase() }));
-    b.append(el("small", { textContent: t(p.source ?? (p.builtin ? "Ses düzeltilmeden geçer" : "Senin profilin")) }));
-    return el("li", { copy: () => asText(st.phone, p), select: () => { if (p.id !== st[st.active]) use(p.id); } }, b);
+    b.append(el("small", { textContent: t(p.source ?? "Senin profilin") }));
+    return el("li", { copy: () => asText(st.phone, p), select: () => { if (p.id !== st.a) use(p.id); } }, b);
   }));
   const create = el("button", { id: "create", popoverTargetElement: $("createMenu") }, el("i"), el("span", { textContent: t("Oluştur") }));
   list.append(el("li", {}, create));
@@ -196,12 +199,7 @@ function drawLists() {
   $("power").setAttribute("aria-checked", st.power);
   $("powerText").textContent = t(st.power ? "EQ açık" : "EQ kapalı");
   drawOutput();
-  $("match").checked = st.match; $("compare").checked = st.compare;
-  $("slots").hidden = !st.compare;
-  for (const b of document.querySelectorAll("[data-slot]")) {
-    b.setAttribute("aria-pressed", b.dataset.slot === st.active);
-    b.lastElementChild.textContent = profileName(eq.find(st, st[b.dataset.slot]));
-  }
+  $("match").checked = st.match;
 }
 
 // --- where the EQ runs ------------------------------------------------------
@@ -237,7 +235,7 @@ let editing = false;
 function inspect(on) { editing = on; draw(); if (on) $("edit")?.focus(); }
 
 function drawEditor() {
-  const p = current(), box = $("editor"), own = !p.builtin, none = p.id === "none";
+  const p = current(), box = $("editor"), own = !p.builtin;
   const top = box.querySelector(".scroll")?.scrollTop ?? 0;
   const bar = el("div", { className: "bar" });
   if (own && editing) {
@@ -249,13 +247,13 @@ function drawEditor() {
       el("button", { textContent: t("Bant ekle"), className: "primary", onclick: () => { p.bands.push({ type: "PK", fc: 1000, gain: 0, q: 1, on: true }); selected = p.bands.length - 1; changed(); $("editor").querySelector(".scroll").scrollTop = 1e6; } }),
       el("button", { textContent: t("Sil"), className: "quiet danger", onclick: () => remove(p) }));
   } else {
-    const about = t(none ? "Ses düzeltilmeden geçer" : own ? "Senin profilin" : p.source);
+    const about = t(own ? "Senin profilin" : p.source);
     bar.append(el("h2", { textContent: profileName(p) }),
       el("span", { className: "grow", textContent: `${about} · ${t("Ön kazanç")} ${signed(p.preamp)}` }));
-    if (editing && !none) bar.append(el("button", { textContent: t("Kopyala ve düzenle"), onclick: () => { addProfile(freeName(t("{x} kopya", { x: profileName(p) })), p.bands, p.preamp); } }));
+    if (editing) bar.append(el("button", { textContent: t("Kopyala ve düzenle"), onclick: () => { addProfile(freeName(t("{x} kopya", { x: profileName(p) })), p.bands, p.preamp); } }));
   }
-  if (editing && !none) bar.append(el("button", { id: "edit", className: "quiet", textContent: t("Kapat"), onclick: () => inspect(false) }));
-  box.hidden = !editing || none; $("list").hidden = !box.hidden; // the numbers take the place of the list
+  if (editing) bar.append(el("button", { id: "edit", className: "quiet", textContent: t("Kapat"), onclick: () => inspect(false) }));
+  box.hidden = !editing; $("list").hidden = !box.hidden; // the numbers take the place of the list
   const rows = p.bands.map((b, i) => p.builtin
     ? el("tr", {}, el("td", { textContent: t(eq.TYPES[b.type]) }), el("td", { textContent: hz(b.fc) }), el("td", { textContent: b.type === "LP" ? "–" : signed(b.gain) }), el("td", { textContent: fmt(b.q, 2) }))
     : editRow(p, b, i));
@@ -333,7 +331,7 @@ function drawGraph() {
   s.append(...labels, svg("line", { class: "cross", y1: m.t, y2: H - m.b, visibility: "hidden" }));
   dots.forEach((b, i) => s.append(svg("circle", { class: `dot${i === selected ? " sel" : ""}${b.on ? "" : " muted"}`, cx: x(b.fc), cy: y(b.gain), r: 7, "data-i": i })));
   $("legend").replaceChildren(...every.map((l) => el("button", { className: l.cls + (lines.includes(l) ? "" : " gone"), "aria-pressed": lines.includes(l), onclick: () => toggleLine(l.cls) }, el("i"), el("span", { textContent: l.name }),
-    ...(l.note ? [el("em", { textContent: l.note })] : []))),
+    ...(l.note ? [el("em", { textContent: `(${l.note})` })] : []))),
     ...(measurements && every.length === 1 ? [el("em", { textContent: t("Bu kulaklığın açık ölçümü yok, sadece düzeltme görünüyor.") })] : []));
   box.querySelector("svg")?.remove();
   box.prepend(s);
@@ -407,7 +405,6 @@ new ResizeObserver(() => st && drawGraph()).observe($("graph"));
 // --- wiring ---------------------------------------------------------------
 $("power").onclick = () => { st.power = !st.power; changed(); };
 $("match").onchange = () => { st.match = $("match").checked; changed(); };
-document.querySelectorAll("[data-slot]").forEach((b) => (b.onclick = () => pick(b.dataset.slot)));
 $("phone").onclick = openPicker;
 loadMeasurements();
 function showSection(name) {
@@ -429,7 +426,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("setti
 $("settingsClose").onclick = () => openSettings(false);
 $("phoneClose").onclick = () => $("phoneDialog").close();
 $("phoneSearch").oninput = drawPhones;
-$("opra").onclick = () => invoke("open_opra").catch(() => {});
+for (const page of ["opra", "source"]) $(page).onclick = () => invoke("open_page", { page }).catch(() => {});
 $("phoneDialog").onkeydown = (e) => {
   const all = [...$("phones").querySelectorAll(".pick")], i = all.indexOf(document.activeElement);
   if (e.key === "Enter" && e.target === $("phoneSearch")) { e.preventDefault(); if (e.target.value.trim()) all[0]?.click(); }
@@ -437,7 +434,6 @@ $("phoneDialog").onkeydown = (e) => {
   e.preventDefault();
   (e.key === "ArrowDown" ? all[Math.min(i + 1, all.length - 1)] : all[i - 1] ?? $("phoneSearch"))?.focus();
 };
-$("compare").onchange = () => { st = eq.single({ ...st, compare: $("compare").checked }); selected = -1; changed(); };
 function openImport() { $("importName").value = freeName(t("Yeni profil")); $("importText").value = ""; $("importError").textContent = ""; $("importDialog").showModal(); $("importText").focus(); }
 $("importOk").onclick = (e) => {
   const r = eq.parse($("importText").value);
@@ -445,13 +441,12 @@ $("importOk").onclick = (e) => {
   e.preventDefault();
   $("importError").textContent = r.skipped.length ? t("Bu satır desteklenmiyor: {x}", { x: r.skipped[0] }) : t("Metinde filtre bulamadım. “Filter” ile başlayan satırlar olmalı.");
 };
-// After a mouse click, focus leaves the button so Space keeps meaning "switch A/B".
+// After a mouse click, focus leaves the button so Space keeps switching the EQ.
 document.addEventListener("click", (e) => { if (e.detail) e.target.closest?.("button")?.blur(); });
 document.addEventListener("keydown", (e) => {
-  if (e.code !== "Space" || e.repeat || !ready || document.querySelector("dialog[open]") || e.target.closest("input:not([type=radio]),select,textarea,button")) return;
+  if (e.code !== "Space" || e.repeat || !ready || drag !== null || document.querySelector("dialog[open]") || e.target.closest("input:not([type=radio]),select,textarea,button")) return;
   e.preventDefault();
-  if (st.compare) pick(st.active === "a" ? "b" : "a");
-  else $("power").click();
+  $("power").click();
 });
 
 // Right click: one menu for the whole app. On a row it is about that row's EQ, elsewhere about the one in use.
@@ -461,7 +456,7 @@ document.addEventListener("contextmenu", (e) => {
   if (!st || menu.contains(e.target)) return;
   const row = e.target.closest?.("#phones li, #profiles li"), copy = row?.copy ?? (() => asText(st.phone, current()));
   // Showing the numbers of another profile means switching to it.
-  inspectButton.hidden = $("settingsDialog").open || $("importDialog").open || (!row && (editing || current().id === "none"));
+  inspectButton.hidden = $("settingsDialog").open || $("importDialog").open || (!row && editing);
   inspectButton.onclick = () => { menu.hidePopover(); row?.select?.(); if ($("phoneDialog").open) $("phoneDialog").close(); inspect(true); };
   (document.querySelector("dialog:modal") ?? document.body).append(menu); // outside an open dialog it could not be clicked
   copyButton.textContent = t("EQ’yu kopyala");
@@ -499,22 +494,57 @@ const languages = [...document.querySelectorAll("[data-lang]")];
 for (const b of languages) b.onclick = () => {
   localStorage.setItem("lang", b.dataset.lang); setLanguage(b.dataset.lang);
   if (!$("notice").hidden) notice(...shown);
+  drawUpdate();
   if (st) { st.lang = lang; draw(); save(); }
 };
 setLanguage(localStorage.getItem("lang") ?? (navigator.language.startsWith("tr") ? "tr" : "en"));
+
+// --- updates ----------------------------------------------------------------
+let version = "", available = null, updateState = ""; // "", "checking", "current", "installing" or an error
+async function settle() {
+  clearTimeout(timer); flush();
+  for (let i = 0; i < 100 && (writing || dirty); i++) await new Promise((r) => setTimeout(r, 10));
+}
+function drawUpdate() {
+  const busy = updateState === "installing", checking = updateState === "checking";
+  $("version").textContent = version && t("Sürüm {x}", { x: version });
+  $("update").hidden = !available; $("update").disabled = $("updateNow").disabled = busy;
+  $("update").textContent = t(busy ? "İndiriliyor…" : "Güncelle");
+  $("updateNow").hidden = !available; $("updateCheck").hidden = !!available; $("updateCheck").disabled = checking;
+  $("updateText").textContent = checking ? t("Denetleniyor…") : busy ? t("İndiriliyor…") : updateState === "current" ? t("Program güncel.")
+    : updateState ? tError(updateState) : available ? t("Sürüm {x} hazır.", { x: available }) : "";
+}
+// The check at start is silent; one asked for by hand also tells that nothing is new, or what went wrong.
+async function checkUpdate(asked) {
+  if (updateState === "installing" || updateState === "checking") return;
+  if (asked) { updateState = "checking"; drawUpdate(); }
+  let result = "";
+  try { available = await invoke("update_check") || null; if (!available) result = "current"; } catch (e) { result = String(e); }
+  if (updateState !== "installing") updateState = asked ? result : "";
+  drawUpdate();
+}
+async function installUpdate() {
+  updateState = "installing"; drawUpdate();
+  await settle();
+  try { await invoke("update_install"); } catch (e) { updateState = String(e); drawUpdate(); }
+}
+$("updateCheck").onclick = () => checkUpdate(true);
+$("update").onclick = async () => { await installUpdate(); if (updateState !== "installing") notice(updateState, "Tekrar dene", installUpdate, "error"); };
+$("updateNow").onclick = installUpdate;
+window.__TAURI__?.app.getVersion().then((v) => { version = v; drawUpdate(); }).catch(() => {});
+if (window.__TAURI__) { checkUpdate(false); setInterval(() => checkUpdate(false), 6 * 3600e3); }
 
 const appWindow = window.__TAURI__?.window.getCurrentWindow();
 $("caption").hidden = !appWindow;
 for (const b of document.querySelectorAll("[data-window]")) b.onclick = async () => {
   if (b.dataset.window === "close") { // closing ends this page, so write the last change first
-    clearTimeout(timer); flush();
-    for (let i = 0; i < 100 && (writing || dirty); i++) await new Promise((r) => setTimeout(r, 10));
+    await settle();
   }
   appWindow[b.dataset.window]();
 };
 async function autostart(on) {
   try { $("autostart").checked = await invoke("autostart", { on }); $("autostartError").textContent = ""; }
-  catch (e) { $("autostart").checked = !on; $("autostartError").textContent = tError(String(e)); }
+  catch (e) { $("autostart").checked = on === false; $("autostartError").textContent = tError(String(e)); }
 }
 $("autostart").onchange = () => autostart($("autostart").checked);
 
@@ -529,21 +559,24 @@ async function start() {
       first = !d.state;
       st = d.state ? eq.migrate(d.state, hd600) : eq.initialState(hd600);
     }
-    ready = true;
+    // Not a usable file: stop here, so nothing can be saved over it.
+    if (!Array.isArray(st.custom) || !st.phone?.profiles?.length || !st.picks) throw "Profil dosyası bozuk";
     outputs = d.outputs;
     st.lang ??= d.state ? "tr" : lang; // before there was a choice, the app was Turkish
-    if (st.lang !== lang) setLanguage(st.lang);
+    if (st.lang !== lang) { setLanguage(st.lang); drawUpdate(); }
     localStorage.setItem("lang", lang);
     if ("headroom" in st) { delete st.headroom; delete st.trim; } // an earlier build had a switch for it
     st = eq.single(st);
+    ready = true;
     if (st.theme) { setTheme(st.theme); localStorage.setItem("theme", st.theme); }
     else if (localStorage.getItem("theme")) { st.theme = localStorage.getItem("theme"); if (d.state && sound(d.config) === sound(eq.render(st))) save(); }
     if (!outputs.length) notice("EQ hiçbir ses çıkışında kurulu değil. Kulaklığını taktığın çıkışı işaretle.", "Çıkış seç", chooseOutputs, "output");
     else if (sound(d.config) !== sound(eq.render(st))) notice("Seçili EQ henüz uygulanmadı.", "Uygula", save);
   } catch (e) {
+    if (!ready) st = null;
     notice(String(e), "Tekrar dene", start, "error");
   }
-  document.querySelector("section").inert = document.querySelector(".main-header").inert = !ready;
+  document.querySelector(".body").inert = document.querySelector(".main-header").inert = !ready;
   if (!st) return;
   draw(); showUsed();
   if (first) openPicker();

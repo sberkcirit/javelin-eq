@@ -2,6 +2,7 @@
 
 mod autostart;
 mod store;
+mod update;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -9,10 +10,14 @@ use tauri::{
     AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
 };
 
-/// Opens the page OPRA asks its users to link to.
+/// Opens a page in the browser: the one OPRA asks its users to link to, or this project's.
 #[tauri::command]
-fn open_opra() -> Result<(), String> {
-    std::process::Command::new("explorer.exe").arg("https://github.com/opra-project/OPRA").spawn().map(|_| ()).map_err(|e| e.to_string())
+fn open_page(page: &str) -> Result<(), String> {
+    let url = match page {
+        "opra" => "https://github.com/opra-project/OPRA",
+        _ => "https://github.com/sberkcirit/javelin-eq",
+    };
+    std::process::Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// The tray menu's two items, kept to rename them when the language changes.
@@ -55,7 +60,8 @@ fn open_window(app: &AppHandle) {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
-        .invoke_handler(tauri::generate_handler![store::load, store::apply, store::outputs, store::choose_outputs, open_opra, tray_menu, autostart::autostart])
+        .invoke_handler(tauri::generate_handler![store::load, store::apply, store::outputs, store::choose_outputs, open_page, tray_menu, autostart::autostart, update::update_check, update::update_install])
+        .manage(update::Updater::default())
         .setup(|app| {
             let names = if store::english() { ["Open", "Quit"] } else { ["Aç", "Çık"] };
             let open = MenuItem::with_id(app, "open", names[0], true, None::<&str>)?;

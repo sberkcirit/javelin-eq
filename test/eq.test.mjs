@@ -26,13 +26,13 @@ test("HD 600 starts with oratory1990's preset and keeps Düz", () => {
 });
 
 test("matched output is equally loud and never clips", () => {
-  const st = { ...fresh(), b: "flat" };
-  const ls = [st, { ...st, active: "b" }, { ...st, power: false }].map((s) => {
+  const st = fresh();
+  const ls = [st, { ...st, power: false }].map((s) => {
     const o = eq.output(s);
     assert.ok(o.preamp + eq.peak(o.profile) <= 1e-9);
     return o.preamp + eq.loudness(o.profile);
   });
-  near(ls[0], ls[1], 1e-9); near(ls[0], ls[2], 1e-9);
+  near(ls[0], ls[1], 1e-9);
 });
 
 test("without matching, off is untouched audio", () => {
@@ -107,15 +107,16 @@ test("measurements belong to known headphones and the EQ brings them closer to t
   assert.equal(eq.measured(data, hd600, hd600.profiles[1]).target, null);
 });
 
-test("without A/B there is one profile, and turning A/B off keeps the sound", () => {
-  const ab = { ...fresh(), compare: true, b: "flat", active: "b" };
-  const one = eq.single({ ...ab, compare: false });
-  assert.deepEqual([one.a, one.b, one.active, one.power], ["flat", "none", "a", true]);
-  const off = eq.single({ ...ab, compare: false, b: "none" });
+test("settings from the time of the A/B comparison keep the profile that was playing", () => {
+  const ab = { ...fresh(), compare: true, b: "flat", active: "b" }, one = eq.single(ab);
+  assert.deepEqual([one.a, one.power, "b" in one, "active" in one, "compare" in one], ["flat", true, false, false, false]);
+  const off = eq.single({ ...ab, b: "none" });
   assert.deepEqual([off.a, off.power], [hd600.profiles[0].id, false]);
   assert.equal(eq.output(off).profile, eq.NONE);
-  const { compare, ...old } = fresh();
-  assert.equal(eq.render(eq.single(old)), eq.render(fresh()));
+  assert.equal(eq.render(eq.single({ ...fresh(), b: "none", active: "a", compare: false })), eq.render(fresh()));
+  const other = eq.toPhone(db.find((r) => r[0] !== eq.HD600));
+  const picked = eq.usePhone({ ...eq.usePhone(fresh(), other), picks: { [eq.HD600]: { a: "none", b: "flat", active: "b" } } }, hd600);
+  assert.equal(picked.a, "flat");
 });
 
 test("a newer database never changes the profile in use, and missing choices fall back", () => {
@@ -126,7 +127,7 @@ test("a newer database never changes the profile in use, and missing choices fal
   assert.equal(eq.find(eq.refresh({ ...fresh(), phone: old, a: "gone" }, row), "gone").name, "Eski");
   const other = eq.toPhone(db.find((r) => r[0] !== eq.HD600));
   const back = eq.usePhone({ ...eq.usePhone(fresh(), other), picks: { [eq.HD600]: { a: "gone", b: "gone", active: "a" } } }, hd600);
-  assert.deepEqual([back.a, back.b, back.power], [hd600.profiles[0].id, "none", true]);
+  assert.deepEqual([back.a, back.power], [hd600.profiles[0].id, true]);
 });
 
 test("a copied profile reads back as the same sound", () => {
@@ -156,4 +157,14 @@ test("the volume slider and its safe point", () => {
   // A too high preamp in an own profile is caught.
   const own = { ...fresh(), match: false, custom: [{ id: "x", phone: eq.HD600, name: "x", preamp: 0, bands: [{ type: "PK", fc: 100, gain: 6, q: 1, on: true }] }], a: "x" };
   assert.ok(eq.overshoot(own) <= 1e-9);
+});
+
+test("text that would change the sound is never dropped silently", () => {
+  const ok = "Filter 1: ON PK Fc 125 Hz Gain -2.7 dB Q 0.55";
+  for (const line of ["GraphicEQ: 20 -1; 100 2", "Channel: L", "Include: other.txt", "Convolution: room.wav"])
+    assert.deepEqual(eq.parse(`${line}\n${ok}`).skipped, [line]);
+  for (const line of ["Channel: all", "Device: all", "# Channel: L", "Filter 2: OFF NO Fc 50 Hz", "Filter 2: OFF None"])
+    assert.deepEqual(eq.parse(`${line}\n${ok}`).skipped, []);
+  assert.equal(eq.parse(ok.replace("-2.7", "\u22122,7")).bands[0].gain, -2.7);
+  assert.ok(Object.is(eq.parse(ok).preamp, 0));
 });

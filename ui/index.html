@@ -10,6 +10,7 @@
 <body>
 <header class="titlebar" data-tauri-drag-region>
   <p><img src="icon.svg" alt="" width="18" height="18">Javelin EQ</p>
+  <button id="update" class="primary" tabindex="-1" hidden>Güncelle</button>
   <div id="caption" hidden>
     <button tabindex="-1" data-window="minimize" aria-label="Simge durumuna küçült"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
     <button tabindex="-1" data-window="toggleMaximize" aria-label="Ekranı kapla"><svg viewBox="0 0 10 10"><path d="M.5.5h9v9h-9z"/></svg></button>
@@ -19,10 +20,6 @@
 <main>
   <div class="main-header">
     <button id="phone"><h1 id="model"></h1></button>
-    <div id="slots" class="tabs" role="group" aria-label="Karşılaştırma">
-      <button class="slot a" data-slot="a"><b>A</b><span></span></button>
-      <button class="slot b" data-slot="b"><b>B</b><span></span></button>
-    </div>
     <button id="settings" class="quiet" aria-label="Ayarlar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5h7m4 0h2M1.5 11.5h2m4 0h7"/><circle cx="10.5" cy="4.5" r="2"/><circle cx="5.5" cy="11.5" r="2"/></svg></button>
   </div>
   <div id="notice" role="alert" hidden><span></span><button class="primary" hidden></button></div>
@@ -74,10 +71,9 @@
       <label><input type="radio" name="theme" value="galatasaray" aria-label="Galatasaray · Sarı kırmızı"><span data-swatch="galatasaray"></span>Galatasaray</label>
     </div>
   <h3>Ses</h3>
-  <div class="output"><button id="changeOutput" aria-label="Ses çıkışını değiştir"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.5h11m-3-3 3 3-3 3M14 10.5H3m3-3-3 3 3 3"/></svg></button><span><span id="outputText" role="status"></span><small>Değiştir düğmesi Equalizer APO’nun seçim penceresini açar, Windows izin ister.</small></span></div>
+  <div class="output"><button id="changeOutput">Ses çıkışını değiştir</button><small id="outputText" role="status"></small></div>
   <p id="outputError" role="alert"></p>
   <label class="check"><input type="checkbox" id="match"><span>Sesi eşitle<small>EQ açıkken de kapalıyken de ses aynı yükseklikte kalır.</small></span></label>
-  <label class="check"><input type="checkbox" id="compare"><span>A/B karşılaştırma<small>İki profili yan yana seçip aralarında geçersin.</small></span></label>
   <h3>Program</h3>
   <label class="check"><input type="checkbox" id="autostart"><span>Windows ile başlat<small>Bilgisayar açılınca sessizce sağ alttaki simgelerin yanında bekler.</small></span></label>
   <p id="autostartError" role="alert"></p>
@@ -92,16 +88,25 @@
       <p>Kulaklıkların normal hali AutoEq projesinden gelir (MIT lisansı, Jaakko Pasanen). Ölçenin adı grafiğin altında yazar.</p>
       <h3>Ses motoru</h3>
       <p>Sesi Equalizer APO işler. Javelin EQ onun ayar dosyasını yazar.</p>
+      <h3>Kaynak kodu</h3>
+      <p>Javelin EQ açık kaynaklıdır (MIT lisansı). Yeni sürüm var mı diye yalnızca GitHub’a bakar.</p>
+      <button id="source">GitHub’da aç</button>
     </div>
     <!-- Newest first. Add an entry for every change the user can see. -->
     <div id="settings-changelog" tabindex="0" hidden>
       <h2>Değişiklik geçmişi</h2>
+      <div class="version"><p><span id="version"></span><small id="updateText" role="status"></small></p><button id="updateCheck">Güncellemeleri denetle</button><button id="updateNow" class="primary" hidden>Güncelle ve yeniden başlat</button></div>
       <p class="hint">Eklenen özellikleri ve yapılan düzeltmeleri tarih sırasıyla gör.</p>
       <article>
         <h4><time datetime="2026-12-29">29 Aralık 2026</time> · Javelin EQ</h4>
         <ul>
+          <li>Program kendini güncelleyebiliyor. Yeni sürüm çıkınca üstte Güncelle düğmesi beliriyor.</li>
+          <li>Javelin EQ açık kaynak oldu. Kodun bağlantısı Hakkında bölümünde.</li>
           <li>Uygulama artık İngilizce de kullanılabiliyor. Dili Ayarlar’dan seçebilirsin.</li>
+          <li>A/B karşılaştırma kaldırıldı.</li>
           <li>Ses çıkışını değiştiren düğmenin verdiği hata düzeltildi.</li>
+          <li>Silinen bir profili geri alınca, arada yaptığın ses ayarı artık kaybolmuyor.</li>
+          <li>Metinden profil alırken desteklenmeyen komutlar sessizce atlanmıyor, hangi satır olduğu yazıyor.</li>
           <li>Programın adı Javelin EQ oldu, yeni bir ikonu var.</li>
           <li>Kulaklığın bütün profilleri artık grafiğin altında, tıklayınca geçiyor. Kendi profilin için listenin en altındaki Oluştur’a bas.</li>
           <li>Sağa ses çubuğu eklendi. Profilin güvenli noktasına (Safe) yapışır, üstüne çıkarsan ses taşabilir.</li>

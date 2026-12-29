@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "sberkcirit",
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": { "installMode": "currentUser", "languages": ["English", "Turkish"], "installerIcon": "icons/icon.ico", "installerHooks": "installer-hooks.nsh" }
+    }
+  }
+}

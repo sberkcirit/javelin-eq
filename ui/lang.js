@@ -3,7 +3,7 @@
 export const EN = {
   // window
   "Simge durumuna küçült": "Minimize", "Ekranı kapla": "Maximize", "Kapat": "Close",
-  "Karşılaştırma": "Comparison", "Ayarlar": "Settings", "Profiller": "Profiles", "Ses seviyesi, dB": "Volume, dB",
+  "Ayarlar": "Settings", "Profiller": "Profiles", "Ses seviyesi, dB": "Volume, dB",
   // headphone picker
   "Kulaklığını seç": "Choose your headphones", "Marka ya da model yaz": "Type a brand or model", "Kulaklık ara": "Search headphones",
   "Kulak içi": "In-ear", "Kulak üstü": "Over-ear", "Kulağa oturan": "On-ear", "Klasik kulakiçi": "Earbuds", "Kulaklık": "Headphones",
@@ -16,11 +16,9 @@ export const EN = {
   "Dil": "Language", "Tema": "Theme",
   "Koyu gri": "Dark gray", "Koyu gri · Mavi": "Dark gray · Blue", "Yeşil": "Green", "Mürdüm": "Plum", "Turkuaz": "Turquoise",
   "Turkuaz · Altın": "Turquoise · Gold", "Galatasaray · Sarı kırmızı": "Galatasaray · Yellow and red",
-  "Ses": "Sound", "Ses çıkışını değiştir": "Change the sound output",
-  "Değiştir düğmesi Equalizer APO’nun seçim penceresini açar, Windows izin ister.": "The button opens Equalizer APO’s own selection window. Windows will ask for permission.",
+  "Ses": "Sound", "Ses çıkışını değiştir": "Change sound output",
   "{x} çalışıyor": "Running on {x}", "{x} kapalı": "Turned off on {x}", "Hiçbir çıkışta çalışmıyor": "Not running on any output",
   "Sesi eşitle": "Match loudness", "EQ açıkken de kapalıyken de ses aynı yükseklikte kalır.": "The sound stays equally loud with the EQ on or off.",
-  "A/B karşılaştırma": "A/B comparison", "İki profili yan yana seçip aralarında geçersin.": "Pick two profiles and switch between them.",
   "Program": "App", "Windows ile başlat": "Start with Windows",
   "Bilgisayar açılınca sessizce sağ alttaki simgelerin yanında bekler.": "Waits quietly next to the clock when the computer starts.",
   // about
@@ -31,8 +29,18 @@ export const EN = {
   "Kulaklıkların normal hali AutoEq projesinden gelir (MIT lisansı, Jaakko Pasanen). Ölçenin adı grafiğin altında yazar.":
     "The original sound of the headphones comes from the AutoEq project (MIT license, Jaakko Pasanen). The name under the graph is who measured them.",
   "Ses motoru": "Sound engine", "Sesi Equalizer APO işler. Javelin EQ onun ayar dosyasını yazar.": "Equalizer APO processes the sound. Javelin EQ writes its settings file.",
+  "Kaynak kodu": "Source code", "GitHub’da aç": "Open on GitHub",
+  "Javelin EQ açık kaynaklıdır (MIT lisansı). Yeni sürüm var mı diye yalnızca GitHub’a bakar.": "Javelin EQ is open source (MIT license). It only contacts GitHub, to see whether there is a new version.",
+  // updates
+  "Güncelle": "Update", "İndiriliyor…": "Downloading…", "Güncellemeleri denetle": "Check for updates", "Güncelle ve yeniden başlat": "Update and restart",
+  "Sürüm {x}": "Version {x}", "Denetleniyor…": "Checking…", "Program güncel.": "You have the latest version.", "Sürüm {x} hazır.": "Version {x} is ready.",
+  "Güncelleme bilgisi geçersiz.": "The update information is not valid.", "Güncelleme bilgisi alınamadı": "Could not get the update information",
+  "Güncellemeler denetlenemedi. Bağlantını kontrol edip tekrar dene.": "Could not check for updates. Check your connection and try again.",
+  "Güncelleme indirilemedi. Bağlantını kontrol edip tekrar dene.": "Could not download the update. Check your connection and try again.",
+  "Güncelleme kaydedilemedi": "Could not save the update", "İndirilen güncelleme doğrulanamadı, kurulmadı.": "The downloaded update could not be verified and was not installed.",
+  "Kurulum başlatılamadı": "Could not start the installer",
   // profiles
-  "Önerilen": "Recommended", "Ses düzeltilmeden geçer": "Sound passes unchanged", "Senin profilin": "Your profile", "Oluştur": "Create",
+  "Önerilen": "Recommended", "Senin profilin": "Your profile", "Oluştur": "Create",
   "Boş profil": "Empty profile", "Metinden al": "Import from text", "Profilim": "My profile", "Yeni profil": "New profile", "{x} kopya": "{x} copy",
   "EQ yok": "No EQ", "Düz": "Flat", "RME forumu": "RME forum",
   "“{x}” silindi.": "“{x}” deleted.", "Geri al": "Undo",
@@ -63,8 +71,13 @@ export const EN = {
   // changelog
   "Eklenen özellikleri ve yapılan düzeltmeleri tarih sırasıyla gör.": "New features and fixes, newest first.",
   "29 Aralık 2026": "29 December 2026",
+  "Program kendini güncelleyebiliyor. Yeni sürüm çıkınca üstte Güncelle düğmesi beliriyor.": "The app can update itself. When there is a new version, an Update button appears at the top.",
+  "Javelin EQ açık kaynak oldu. Kodun bağlantısı Hakkında bölümünde.": "Javelin EQ is now open source. The link to the code is in About.",
   "Uygulama artık İngilizce de kullanılabiliyor. Dili Ayarlar’dan seçebilirsin.": "The app is now available in English too. Choose the language in Settings.",
   "Ses çıkışını değiştiren düğmenin verdiği hata düzeltildi.": "Fixed the error shown by the button that changes the sound output.",
+  "Silinen bir profili geri alınca, arada yaptığın ses ayarı artık kaybolmuyor.": "Undoing a deleted profile no longer loses volume changes made in between.",
+  "A/B karşılaştırma kaldırıldı.": "Removed the A/B comparison.",
+  "Metinden profil alırken desteklenmeyen komutlar sessizce atlanmıyor, hangi satır olduğu yazıyor.": "Importing from text no longer skips unsupported commands silently; it names the line.",
   "Programın adı Javelin EQ oldu, yeni bir ikonu var.": "The app is now called Javelin EQ and has a new icon.",
   "Kulaklığın bütün profilleri artık grafiğin altında, tıklayınca geçiyor. Kendi profilin için listenin en altındaki Oluştur’a bas.": "All profiles of your headphones are now under the graph; click one to switch. To make your own, use Create at the end of the list.",
   "Sağa ses çubuğu eklendi. Profilin güvenli noktasına (Safe) yapışır, üstüne çıkarsan ses taşabilir.": "Added a volume slider on the right. It snaps to the profile’s safe point (Safe); above it the sound may clip.",

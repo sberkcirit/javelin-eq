@@ -21,8 +21,8 @@ test("every text in the code has an English version", () => {
   const strings = [...js.matchAll(/"([^"\n]*)"/g)].map((m) => m[1]).filter((s) => TURKISH.test(s));
   assert.deepEqual(missing([...used, ...strings, ...Object.values(eq.TYPES)]), []);
   assert.deepEqual([...js.matchAll(/`[^`]*`/g)].map((m) => m[0]).filter((s) => TURKISH.test(s.replace(/"[^"]*"/g, ""))), []);
-  const rust = ["store", "autostart"].map((f) => read(`src/${f}.rs`)).join("").replace(/^\s*\/\/.*$/gm, "");
-  const errors = [...rust.matchAll(/"([^"\n]*)"/g)].map((m) => m[1].replace(/: \{\w+\}$/, "")).filter((s) => TURKISH.test(s));
+  const rust = ["store", "autostart", "update"].map((f) => read(`src/${f}.rs`)).join("").replace(/^\s*\/\/.*$/gm, "");
+  const errors = [...rust.matchAll(/"([^"\n]*)"/g)].map((m) => m[1].replace(/: (HTTP )?\{\w*\}$/, "")).filter((s) => TURKISH.test(s));
   assert.ok(errors.length > 5);
   assert.deepEqual(missing(errors), []);
 });

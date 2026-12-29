@@ -2,13 +2,23 @@
 
 Windows için sade bir kulaklık EQ programı. Kulaklığını seçersin, EQ arkada çalışır. Sesi [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) işler, Javelin EQ onun ayar dosyasını yazar.
 
-## Gerekenler
+*A simple headphone EQ for Windows on top of Equalizer APO, with presets for about 6,000 headphones. The interface is available in English and Turkish.*
+
+## Kurulum / Install
+
+1. [Equalizer APO](https://sourceforge.net/projects/equalizerapo/)’yu kur, kulaklığının takılı olduğu çıkışı işaretle. *Install Equalizer APO and tick the output your headphones use.*
+2. [Son sürümü](https://github.com/sberkcirit/javelin-eq/releases/latest) indirip çalıştır. *Download and run the latest release.*
+
+Kurulum dosyası imzalı değil, Windows ilk açılışta uyarı gösterebilir. *The installer is not signed, so Windows may show a warning.*
+
+Program yeni sürümleri GitHub’dan kendisi bulur, Güncelle düğmesine basınca kurar. *The app finds new releases on GitHub and installs them when you press Update.*
+
+## Geliştirme
 
 - Windows 10 ya da 11
-- Equalizer APO, kulaklığın takılı olduğu çıkışa kurulmuş olarak
 - Derlemek için Rust, testler için Node.js
 
-## Derleme ve test
+### Derleme ve test
 
 ```
 cargo build --release
@@ -18,10 +28,12 @@ cargo test
 
 Program `target/release/javelin-eq.exe` olarak çıkar.
 
-## Yapı
+### Yapı
 
 - `ui/`: arayüz (Türkçe ve İngilizce). EQ hesapları `ui/eq.js`, çeviriler `ui/lang.js` içinde.
 - `src/`: ayar dosyasını yazan, tepsi simgesini ve Windows ile başlatmayı yöneten Rust kodu.
-- `tools/`: kulaklık ve ölçüm verisini hazırlar. Önce `build-opra.mjs`, sonra `build-measurements.mjs` çalışır.
+- `tools/`: kulaklık ve ölçüm verisini hazırlar (önce `build-opra.mjs`, sonra `build-measurements.mjs`), kurulumu yapar (`package.mjs`) ve yayınlar (`release.mjs`).
 
-Verilerin kaynağı ve lisansları [NOTICE.md](NOTICE.md) içinde.
+## Lisans
+
+Kod [MIT](LICENSE) lisanslı. Verilerin kaynağı ve lisansları [NOTICE.md](NOTICE.md) içinde.
