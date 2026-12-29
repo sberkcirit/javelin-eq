@@ -40,6 +40,7 @@ export const EN = {
   "Kurulum başlatılamadı": "Could not start the installer",
   // profiles
   "Dry/Wet": "Dry/Wet",
+  "Safe noktasının üstü, Safe Headroom açıkken de kırmızı görünüyor.": "The part above the Safe point is red with Safe Headroom on too.",
   "Ayarlar ve kulaklık seçimi yumuşakça açılıp kapanıyor.": "Settings and the headphone page now fade in and out.",
   "Kulaklık seçimi de Ayarlar gibi bütün pencereyi kaplıyor. Solda en bilinenleri logolarıyla başta olmak üzere markalar, üstte kulak içi ve kulak üstü gibi türler var.": "Choosing headphones now fills the whole window, like Settings, with brands on the left, best known first with their logos, and types such as in-ear and over-ear at the top.",
   "Dry/Wet eklendi: EQ’nun ne kadarının uygulanacağını seçiyorsun. Çift tıklayınca %100’e dönüyor.": "Added Dry/Wet: choose how much of the EQ is used. Double-click to go back to 100%.",

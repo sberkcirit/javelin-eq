@@ -217,7 +217,6 @@ function drawVolume() {
   slider.parentElement.style.setProperty("--safe", o.safe / eq.VOLUME_MIN);
   $("gain").textContent = fmt(Math.abs(o.preamp) < 0.05 ? 0 : o.preamp);
   slider.closest("aside").classList.toggle("over", over > 0.1);
-  slider.closest("aside").classList.toggle("limited", !st.unlimited);
   $("headroom").setAttribute("aria-checked", !st.unlimited);
   $("headroomText").textContent = t(st.unlimited ? "Kapalı" : "Açık");
   const wet = Math.round((st.wet ?? 1) * 100);
