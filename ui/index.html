@@ -18,33 +18,36 @@
 </header>
 <main>
   <div class="main-header">
-    <button id="phone"><h1 id="model"></h1><small id="profile"></small></button>
+    <button id="phone"><h1 id="model"></h1></button>
     <div id="slots" class="tabs" role="group" aria-label="Karşılaştırma">
       <button class="slot a" data-slot="a"><b>A</b><span></span></button>
       <button class="slot b" data-slot="b"><b>B</b><span></span></button>
     </div>
-    <span id="powerText"></span>
-    <button id="power" class="power" role="switch" aria-label="EQ"><span class="track"><i></i></span></button>
     <button id="settings" class="quiet" aria-label="Ayarlar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5h7m4 0h2M1.5 11.5h2m4 0h7"/><circle cx="10.5" cy="4.5" r="2"/><circle cx="5.5" cy="11.5" r="2"/></svg></button>
   </div>
   <div id="notice" role="alert" hidden><span></span><button class="primary" hidden></button></div>
-  <section>
-    <div id="graph" class="graph"></div>
-    <div id="legend" class="legend"></div>
-    <div id="editor" class="editor"></div>
-  </section>
+  <div class="body">
+    <section>
+      <div id="graph" class="graph"></div>
+      <div id="legend" class="legend"></div>
+      <div id="list">
+        <h2>Profiller</h2>
+        <ul id="profiles" role="radiogroup" aria-label="Profiller"></ul>
+      </div>
+      <div id="editor" class="editor" hidden></div>
+    </section>
+    <aside>
+      <b id="gain"></b><small id="gainNote"></small>
+      <div class="fader"><span>Safe</span><input id="volume" type="range" min="-40" max="0" step="0.1" aria-label="Ses seviyesi, dB"></div>
+    </aside>
+    <button id="power" role="switch" aria-label="EQ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><b id="powerText"></b></button>
+  </div>
 </main>
 <dialog id="phoneDialog" aria-labelledby="phoneTitle">
   <header><h2 id="phoneTitle">Kulaklığını seç</h2><button id="phoneClose">Kapat</button></header>
   <input id="phoneSearch" type="search" placeholder="Marka ya da model yaz" aria-label="Kulaklık ara" autocomplete="off" spellcheck="false">
   <p id="phoneInfo" role="status"></p>
   <ul id="phones"></ul>
-  <footer><button id="create" class="primary" popovertarget="createMenu">Oluştur</button></footer>
-  <div id="createMenu" class="menu" popover>
-    <small id="createFor"></small>
-    <button id="createEmpty">Boş profil</button>
-    <button id="createText">Metinden al</button>
-  </div>
 </dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsTitle">
   <nav>
@@ -57,6 +60,11 @@
   <div class="sections">
     <div id="settings-general">
       <h2>Genel</h2>
+  <h3>Dil</h3>
+    <div class="tabs" role="group" aria-label="Dil">
+      <button class="slot" data-lang="tr" lang="tr">Türkçe</button>
+      <button class="slot" data-lang="en" lang="en">English</button>
+    </div>
   <h3>Tema</h3>
     <div class="themes" role="radiogroup" aria-label="Tema">
       <label><input type="radio" name="theme" value="graphite" aria-label="Koyu gri · Mavi"><span data-swatch="graphite"></span>Koyu gri</label>
@@ -92,11 +100,15 @@
       <article>
         <h4><time datetime="2026-12-29">29 Aralık 2026</time> · Javelin EQ</h4>
         <ul>
+          <li>Uygulama artık İngilizce de kullanılabiliyor. Dili Ayarlar’dan seçebilirsin.</li>
+          <li>Ses çıkışını değiştiren düğmenin verdiği hata düzeltildi.</li>
           <li>Programın adı Javelin EQ oldu, yeni bir ikonu var.</li>
+          <li>Kulaklığın bütün profilleri artık grafiğin altında, tıklayınca geçiyor. Kendi profilin için listenin en altındaki Oluştur’a bas.</li>
+          <li>Sağa ses çubuğu eklendi. Profilin güvenli noktasına (Safe) yapışır, üstüne çıkarsan ses taşabilir.</li>
+          <li>EQ’yu açıp kapatan düğme büyüdü ve sağ alta geçti.</li>
           <li>EQ’nun çalıştığı ses çıkışı Ayarlar’a taşındı, oradan değiştirebilirsin.</li>
-          <li>Sol üstte kulaklığın altında artık seçili profilin adı yazıyor.</li>
+          <li>Sol üstten sadece kulaklık seçiliyor, profiller aşağıdaki listede.</li>
           <li>Ayrıntılar düğmesi kalktı. Bant sayılarını görmek için sağ tıklayıp İncele’ye bas.</li>
-          <li>Kulaklığın bütün profilleri doğrudan listeleniyor. Kendi profilini sağ alttaki Oluştur ile yapabilirsin.</li>
           <li>Veritabanı ve lisans bilgileri Ayarlar’daki Hakkında bölümüne taşındı.</li>
           <li>Grafiğin altındaki bir çizgi adına tıklayınca o çizgi gizleniyor, tekrar tıklayınca geri geliyor.</li>
           <li>EQ’yu kapatınca grafik yerinde kalıyor, sadece düzeltme ve son hali soluklaşıyor.</li>
@@ -158,6 +170,10 @@
     <div class="row"><button class="quiet" value="cancel" formnovalidate>Vazgeç</button><button id="importOk" class="primary" value="ok">Profili ekle</button></div>
   </form>
 </dialog>
+<div id="createMenu" class="menu" popover>
+  <button id="createEmpty">Boş profil</button>
+  <button id="createText">Metinden al</button>
+</div>
 <div id="menu" class="menu" popover><button></button><button>İncele</button></div>
 </body>
 </html>

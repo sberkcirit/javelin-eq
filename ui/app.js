@@ -1,4 +1,5 @@
 import * as eq from "./eq.js";
+import { lang, setLang, t, tError, profileName } from "./lang.js";
 
 // In a plain browser (no Tauri) the app runs against localStorage, for UI work only.
 const invoke = window.__TAURI__?.core.invoke ?? (async (cmd, args) => {
@@ -24,7 +25,7 @@ function svg(tag, attrs = {}, text) {
   if (text !== undefined) n.textContent = text;
   return n;
 }
-const fmt = (v, d = 1) => v.toLocaleString("tr-TR", { maximumFractionDigits: d });
+const fmt = (v, d = 1) => v.toLocaleString(lang === "en" ? "en-US" : "tr-TR", { maximumFractionDigits: d });
 const signed = (v) => (v > 0.05 ? "+" : "") + fmt(Math.abs(v) < 0.05 ? 0 : v) + " dB";
 const hz = (f) => (f >= 1000 ? fmt(f / 1000, 2) + " kHz" : fmt(f, 0) + " Hz");
 
@@ -40,7 +41,7 @@ function changed() {
 // For edits made in the table: a full redraw would steal keyboard focus.
 function edited() {
   if ($("notice").dataset.kind === "undo") notice();
-  drawGraph(); drawPreampNote(); save();
+  drawGraph(); drawVolume(); save();
 }
 function save() {
   if (!ready) return;
@@ -60,11 +61,14 @@ async function flush() {
   writing = false;
   if (dirty) flush();
 }
+// `text` is a Turkish text, or a function when it has values in it.
+let shown = [];
 function notice(text, action, run, kind = "") {
+  shown = [text, action, run, kind];
   const n = $("notice"), [span, btn] = n.children;
   n.hidden = !text; n.className = kind; n.dataset.kind = kind;
-  span.textContent = text ?? "";
-  btn.hidden = !action; btn.textContent = action ?? "";
+  span.textContent = typeof text === "function" ? text() : tError(text ?? "");
+  btn.hidden = !action; btn.textContent = t(action ?? "");
   btn.onclick = () => { notice(); run(); };
 }
 
@@ -77,7 +81,7 @@ function addProfile(name, bands, preamp) {
   use(id);
 }
 function freeName(base) {
-  const names = new Set(eq.allProfiles(st).map((p) => p.name));
+  const names = new Set(eq.allProfiles(st).map(profileName));
   let name = base;
   for (let i = 2; names.has(name); i++) name = `${base} ${i}`;
   return name;
@@ -85,121 +89,132 @@ function freeName(base) {
 function remove(p) {
   const before = structuredClone(st);
   st.custom = st.custom.filter((c) => c.id !== p.id);
+  editing = false;
   for (const s of ["a", "b"]) if (st[s] === p.id) st[s] = st.compare ? "none" : st.phone.profiles[0].id;
   selected = -1;
   changed();
-  notice(`“${p.name}” silindi.`, "Geri al", () => { st = before; changed(); }, "undo");
+  notice(() => t("“{x}” silindi.", { x: p.name }), "Geri al", () => { st = before; changed(); }, "undo");
 }
 
 // --- choosing a headphone ---------------------------------------------------
 const KINDS = { in_ear: "Kulak içi", over_the_ear: "Kulak üstü", on_ear: "Kulağa oturan", earbuds: "Klasik kulakiçi" };
 let database;
 const loadDatabase = () => (database ??= fetch("opra.json").then((r) => r.json()).catch((e) => { database = null; throw e; }));
-let openId = null; // the headphone whose profiles are unfolded
 async function openPicker() {
-  openId = st.phone.id;
-  const row = (await loadDatabase().catch(() => [])).find((r) => r[0] === st.phone.id);
-  if (row) st = eq.refresh(st, row);
   $("phoneSearch").value = "";
   if (!$("phoneDialog").open) $("phoneDialog").showModal();
   $("phoneSearch").focus();
   await drawPhones();
-  $("phones").querySelector(".sub [aria-current=true]")?.scrollIntoView({ block: "nearest" });
 }
 async function drawPhones() {
   const list = $("phones"), info = $("phoneInfo");
   let db;
-  try { db = await loadDatabase(); } catch { info.textContent = "Kulaklık listesi açılamadı."; return; }
+  try { db = await loadDatabase(); } catch { info.textContent = t("Kulaklık listesi açılamadı."); return; }
   const q = $("phoneSearch").value, found = eq.search(db, q);
   const rows = q.trim() ? found.slice(0, 60) : [st.phone.id, ...Object.keys(st.picks).reverse()].map((id) => db.find((r) => r[0] === id)).filter(Boolean);
-  info.textContent = !q.trim() ? `${fmt(db.length)} kulaklık içinde ara.`
-    : !found.length ? "Bulunamadı. Daha kısa yazmayı dene."
-    : found.length > rows.length ? `${fmt(found.length)} sonuç var, ilk ${rows.length} tanesi görünüyor.` : `${found.length} sonuç`;
+  info.textContent = !q.trim() ? t("{n} kulaklık içinde ara.", { n: fmt(db.length) })
+    : !found.length ? t("Bulunamadı. Daha kısa yazmayı dene.")
+    : found.length > rows.length ? t("{n} sonuç var, ilk {m} tanesi görünüyor.", { n: fmt(found.length), m: rows.length })
+    : found.length === 1 ? t("1 sonuç") : t("{n} sonuç", { n: found.length });
   list.replaceChildren(...rows.map(phoneRow));
 }
 function phoneRow(r) {
-  const here = r[0] === st.phone.id, open = r[0] === openId;
-  const li = el("li", { "data-id": r[0] }, el("div", { className: "phone" + (here ? " here" : "") },
-    el("button", { className: "pick", onclick: () => choose(r), "aria-current": here },
-      el("span", {}, el("b", { textContent: r[2] }), el("small", { textContent: `${r[1]} · ${KINDS[r[3]] ?? "Kulaklık"}` }))),
-    el("button", { className: "unfold", "aria-expanded": open, textContent: `${r[4].length + (r[0] === eq.HD600) + st.custom.filter((c) => c.phone === r[0]).length} profil`,
-      onclick: () => { openId = open ? null : r[0]; refold(r); } })));
-  li.select = () => { if (!here) choose(r); };
-  li.copy = () => { const s = here ? st : eq.usePhone(st, eq.toPhone(r)); return eq.text(s.phone, eq.find(s, s[s.active])); };
-  if (open) li.append(profileList(r, here));
-  return li;
+  const here = r[0] === st.phone.id, count = r[4].length + (r[0] === eq.HD600) + st.custom.filter((c) => c.phone === r[0]).length;
+  return el("li", {
+    select: () => { if (!here) choose(r); },
+    copy: () => { const s = here ? st : eq.usePhone(st, eq.toPhone(r)); return asText(s.phone, eq.find(s, s[s.active])); },
+  }, el("button", { className: "pick", onclick: () => choose(r), "aria-current": here },
+    el("span", {}, el("b", { textContent: r[2] }), el("small", { textContent: `${r[1]} · ${t(KINDS[r[3]] ?? "Kulaklık")}` })),
+    el("small", { className: "count", textContent: count === 1 ? t("1 profil") : t("{n} profil", { n: count }) })));
 }
-// Redraws the list in place, so unfolding does not lose the scroll position or the keyboard focus.
-async function refold(r) {
-  const top = $("phones").scrollTop;
-  await drawPhones();
-  $("phones").scrollTop = top;
-  const i = [...$("phones").children].find((li) => li.dataset.id === r[0]);
-  i?.querySelector(".unfold").focus();
-  i?.scrollIntoView({ block: "nearest" });
-}
-function profileList(r, here) {
-  const phone = here ? st.phone : eq.toPhone(r), best = phone.profiles[0]?.id, used = here ? st[st.active] : null;
-  const all = eq.allProfiles({ ...st, phone }).filter((p) => p.id !== "none" || (here && st.compare));
-  const item = (p) => {
-    const b = el("button", { className: "pick", onclick: () => choose(r, p.id), "aria-current": p.id === used },
-      el("span", {}, p.name, el("small", { textContent: p.source ?? (p.builtin ? "Ses düzeltilmeden geçer" : "Senin profilin") })));
-    if (p.id === best) b.append(el("small", { className: "best", textContent: "Önerilen" }));
-    if (here && st.compare) for (const s of ["a", "b"]) if (st[s] === p.id) b.append(el("em", { className: `tag ${s}`, textContent: s.toUpperCase() }));
-    return el("li", { copy: () => eq.text(phone, p), select: () => { if (p.id !== used) choose(r, p.id); } }, b);
-  };
-  return el("div", { className: "sub" }, el("ul", {}, ...all.map(item)));
-}
-// New profiles belong to the unfolded headphone, or to the one in use.
-let createFor = null;
-$("createMenu").onbeforetoggle = async (e) => {
-  if (e.newState !== "open") return;
-  const at = $("create").getBoundingClientRect(); // right above the button, right edges aligned
-  $("createMenu").style.right = innerWidth - at.right + "px"; $("createMenu").style.bottom = innerHeight - at.top + 6 + "px";
-  const id = openId ?? st.phone.id;
-  createFor = null; $("createFor").textContent = "";
-  createFor = (await loadDatabase()).find((r) => r[0] === id);
-  $("createFor").textContent = createFor ? `${createFor[1]} ${createFor[2]} için` : "";
-};
-$("createEmpty").onclick = () => { $("createMenu").hidePopover(); if (createFor) choose(createFor); editing = true; addProfile(freeName("Profilim"), [], 0); };
-$("createText").onclick = () => { $("createMenu").hidePopover(); if (createFor) choose(createFor); openImport(); };
-// Picks a headphone, and one of its profiles if given; otherwise its last used or recommended one.
-function choose(row, profile) {
-  if ($("phoneDialog").open) $("phoneDialog").close();
-  if (row[0] !== st.phone.id) {
-    st = eq.usePhone(st, eq.toPhone(row));
-    st.power = true; selected = -1;
-    if (!profile) changed();
-  }
-  if (profile) use(profile);
+// Picks a headphone, with the profile last used on it or the recommended one.
+function choose(row) {
+  $("phoneDialog").close();
+  if (row[0] === st.phone.id) return;
+  st = eq.usePhone(st, eq.toPhone(row));
+  st.power = true; selected = -1;
+  changed();
+  showUsed();
 }
 
+// --- the profiles of the headphone, under the graph -------------------------
+function drawProfiles() {
+  const list = $("profiles"), top = list.scrollTop, focused = list.contains(document.activeElement);
+  const best = st.phone.profiles[0]?.id, used = st[st.active];
+  list.replaceChildren(...eq.allProfiles(st).filter((p) => p.id !== "none" || st.compare).map((p) => {
+    const b = el("button", { role: "radio", "aria-checked": p.id === used, onclick: () => use(p.id) }, el("i"), el("span", { textContent: profileName(p) }));
+    if (p.id === best) b.append(el("small", { className: "best", textContent: t("Önerilen") }));
+    if (st.compare) for (const s of ["a", "b"]) if (st[s] === p.id) b.append(el("em", { className: `tag ${s}`, textContent: s.toUpperCase() }));
+    b.append(el("small", { textContent: t(p.source ?? (p.builtin ? "Ses düzeltilmeden geçer" : "Senin profilin")) }));
+    return el("li", { copy: () => asText(st.phone, p), select: () => { if (p.id !== st[st.active]) use(p.id); } }, b);
+  }));
+  const create = el("button", { id: "create", popoverTargetElement: $("createMenu") }, el("i"), el("span", { textContent: t("Oluştur") }));
+  list.append(el("li", {}, create));
+  list.scrollTop = top;
+  if (focused) list.querySelector("[aria-checked=true]")?.focus();
+}
+const asText = (phone, p) => eq.text(phone, { ...p, name: profileName(p), source: p.source && t(p.source) });
+const showUsed = () => $("profiles").querySelector("[aria-checked=true]")?.scrollIntoView({ block: "nearest" });
+$("createMenu").onbeforetoggle = (e) => {
+  if (e.newState !== "open") return;
+  $("createMenu").style.left = "24px"; // above its row, which is the last one
+  $("createMenu").style.bottom = innerHeight - $("create").getBoundingClientRect().top + 4 + "px";
+};
+$("createEmpty").onclick = () => { $("createMenu").hidePopover(); editing = true; addProfile(freeName(t("Profilim")), [], 0); };
+$("createText").onclick = () => { $("createMenu").hidePopover(); openImport(); };
+
+// --- volume -------------------------------------------------------------------
+function drawVolume() {
+  const o = eq.output(st), slider = $("volume"), over = eq.overshoot(st);
+  slider.value = o.preamp;
+  slider.setAttribute("aria-valuetext", signed(o.preamp));
+  slider.parentElement.style.setProperty("--safe", o.safe / eq.VOLUME_MIN);
+  $("gain").textContent = fmt(Math.abs(o.preamp) < 0.05 ? 0 : o.preamp);
+  $("gainNote").textContent = over > 0.1 ? t("{n} dB taşabilir", { n: fmt(over) }) : "dB";
+  slider.closest("aside").classList.toggle("over", over > 0.1);
+}
+function volume(dB) { st = eq.setVolume(st, dB); drawVolume(); save(); }
+// Dragged in from afar, the slider snaps to the safe point. Grabbed near it, it moves freely.
+let snap = false;
+const fromSafe = (dB) => Math.abs(dB - eq.output(st).safe);
+$("volume").onpointerdown = () => { snap = fromSafe($("volume").valueAsNumber) > 2; };
+$("volume").oninput = () => {
+  const dB = $("volume").valueAsNumber;
+  volume(snap && fromSafe(dB) < 1 ? eq.output(st).safe : dB);
+};
+$("volume").onpointerup = $("volume").onpointercancel = () => { snap = false; $("volume").blur(); }; // Space goes back to switching the EQ
+$("volume").closest("aside").addEventListener("wheel", (e) => {
+  e.preventDefault();
+  if (e.deltaY) volume(Math.round((eq.output(st).preamp - Math.sign(e.deltaY) * 0.1) * 10) / 10);
+}, { passive: false });
+$("volume").ondblclick = () => volume(eq.output(st).safe);
+
 // --- drawing --------------------------------------------------------------
-function draw() { drawLists(); drawEditor(); drawGraph(); }
+function draw() { drawLists(); drawProfiles(); drawVolume(); drawEditor(); drawGraph(); }
 function drawLists() {
-  const p = current();
-  $("model").textContent = eq.phoneTitle(st.phone); $("profile").textContent = p.source ? `${p.name} · ${p.source}` : p.name;
+  $("model").textContent = eq.phoneTitle(st.phone);
   $("power").setAttribute("aria-checked", st.power);
-  $("powerText").textContent = st.power ? "EQ açık" : "EQ kapalı";
+  $("powerText").textContent = t(st.power ? "EQ açık" : "EQ kapalı");
   drawOutput();
   $("match").checked = st.match; $("compare").checked = st.compare;
   $("slots").hidden = !st.compare;
-  for (const b of document.querySelectorAll(".slot")) {
+  for (const b of document.querySelectorAll("[data-slot]")) {
     b.setAttribute("aria-pressed", b.dataset.slot === st.active);
-    b.lastElementChild.textContent = eq.find(st, st[b.dataset.slot]).name;
+    b.lastElementChild.textContent = profileName(eq.find(st, st[b.dataset.slot]));
   }
 }
 
 // --- where the EQ runs ------------------------------------------------------
 function drawOutput() {
-  $("outputText").textContent = outputs.length ? `${eq.on(outputs.join(", "))} ${st.power ? "çalışıyor" : "kapalı"}` : "Hiçbir çıkışta çalışmıyor";
+  $("outputText").textContent = !outputs.length ? t("Hiçbir çıkışta çalışmıyor")
+    : t(st.power ? "{x} çalışıyor" : "{x} kapalı", { x: lang === "tr" ? eq.on(outputs.join(", ")) : outputs.join(", ") });
   if (outputs.length && $("notice").dataset.kind === "output") notice();
 }
 async function refreshOutputs() {
   try { outputs = await invoke("outputs"); } catch { return; }
   if (st) drawOutput();
 }
-const chooseOutputs = () => invoke("choose_outputs").then(() => ($("outputError").textContent = ""), (e) => ($("outputError").textContent = String(e)));
+const chooseOutputs = () => invoke("choose_outputs").then(() => ($("outputError").textContent = ""), (e) => ($("outputError").textContent = tError(String(e))));
 $("changeOutput").onclick = chooseOutputs;
 window.addEventListener("focus", refreshOutputs); // the choice is made in Equalizer APO's own window
 
@@ -216,16 +231,6 @@ function numberInput(label, value, key, step, set) {
   };
   return i;
 }
-function drawPreampNote() {
-  const note = $("preampNote");
-  if (!note) return;
-  const p = current(), over = p.preamp + eq.peak(p);
-  note.className = "grow" + (over > 0.1 && !st.match ? " warn" : "");
-  if (!editing && !note.classList.contains("warn")) return;
-  note.textContent = st.match
-    ? `Eşitlenmiş hali ${signed(eq.output({ ...st, power: true }).preamp)}`
-    : over > 0.1 ? `Ses ${fmt(over)} dB taşabilir, ön kazancı düşür` : "";
-}
 
 // Bands, numbers and the dots on the graph are for experts: they show only after "İncele" in the right-click menu.
 let editing = false;
@@ -236,41 +241,40 @@ function drawEditor() {
   const top = box.querySelector(".scroll")?.scrollTop ?? 0;
   const bar = el("div", { className: "bar" });
   if (own && editing) {
-    const name = el("input", { className: "name", value: p.name, maxLength: 40, "aria-label": "Profil adı" });
-    name.onchange = () => { name.value = p.name = name.value.trim() || p.name; drawLists(); drawGraph(); save(); };
-    bar.append(name, el("label", { className: "num" }, "Ön kazanç ", numberInput("Ön kazanç, dB", p.preamp, "preamp", 0.1, (v) => (p.preamp = v)), " dB"),
-      el("button", { textContent: "Otomatik", onclick: () => { p.preamp = eq.clamp(-Math.ceil(eq.peak(p) * 10) / 10, eq.LIMITS.preamp); changed(); } }),
-      el("span", { id: "preampNote", className: "grow" }),
-      el("button", { textContent: "Bant ekle", className: "primary", onclick: () => { p.bands.push({ type: "PK", fc: 1000, gain: 0, q: 1, on: true }); selected = p.bands.length - 1; changed(); $("editor").querySelector(".scroll").scrollTop = 1e6; } }),
-      el("button", { textContent: "Sil", className: "quiet danger", onclick: () => remove(p) }));
+    const name = el("input", { className: "name", value: p.name, maxLength: 40, "aria-label": t("Profil adı") });
+    name.onchange = () => { name.value = p.name = name.value.trim() || p.name; drawLists(); drawProfiles(); drawGraph(); save(); };
+    bar.append(name, el("label", { className: "num" }, t("Ön kazanç") + " ", numberInput(t("Ön kazanç, dB"), p.preamp, "preamp", 0.1, (v) => (p.preamp = v)), " dB"),
+      el("button", { textContent: t("Otomatik"), onclick: () => { p.preamp = eq.clamp(-Math.ceil(eq.peak(p) * 10) / 10, eq.LIMITS.preamp); changed(); } }),
+      el("span", { className: "grow" }),
+      el("button", { textContent: t("Bant ekle"), className: "primary", onclick: () => { p.bands.push({ type: "PK", fc: 1000, gain: 0, q: 1, on: true }); selected = p.bands.length - 1; changed(); $("editor").querySelector(".scroll").scrollTop = 1e6; } }),
+      el("button", { textContent: t("Sil"), className: "quiet danger", onclick: () => remove(p) }));
   } else {
-    const about = none ? "Ses düzeltilmeden geçer" : own ? "Senin profilin" : p.source;
-    bar.append(el("h2", { textContent: p.name }),
-      el("span", { ...(own ? { id: "preampNote" } : {}), className: "grow", textContent: editing && !none ? `${about} · Ön kazanç ${signed(eq.output({ ...st, power: true }).preamp)}` : about }));
-    if (editing && !none) bar.append(el("button", { textContent: "Kopyala ve düzenle", onclick: () => { addProfile(freeName(p.name + " kopya"), p.bands, p.preamp); } }));
+    const about = t(none ? "Ses düzeltilmeden geçer" : own ? "Senin profilin" : p.source);
+    bar.append(el("h2", { textContent: profileName(p) }),
+      el("span", { className: "grow", textContent: `${about} · ${t("Ön kazanç")} ${signed(p.preamp)}` }));
+    if (editing && !none) bar.append(el("button", { textContent: t("Kopyala ve düzenle"), onclick: () => { addProfile(freeName(t("{x} kopya", { x: profileName(p) })), p.bands, p.preamp); } }));
   }
-  if (editing && !none) bar.append(el("button", { id: "edit", className: "quiet", textContent: "Kapat", onclick: () => inspect(false) }));
-  box.classList.toggle("compact", !editing || none);
+  if (editing && !none) bar.append(el("button", { id: "edit", className: "quiet", textContent: t("Kapat"), onclick: () => inspect(false) }));
+  box.hidden = !editing || none; $("list").hidden = !box.hidden; // the numbers take the place of the list
   const rows = p.bands.map((b, i) => p.builtin
-    ? el("tr", {}, el("td", { textContent: eq.TYPES[b.type] }), el("td", { textContent: hz(b.fc) }), el("td", { textContent: b.type === "LP" ? "–" : signed(b.gain) }), el("td", { textContent: fmt(b.q, 2) }))
+    ? el("tr", {}, el("td", { textContent: t(eq.TYPES[b.type]) }), el("td", { textContent: hz(b.fc) }), el("td", { textContent: b.type === "LP" ? "–" : signed(b.gain) }), el("td", { textContent: fmt(b.q, 2) }))
     : editRow(p, b, i));
-  const heads = [...(p.builtin ? [] : [""]), "Tür", "Frekans", "Kazanç", "Q", ...(p.builtin ? [] : [""])];
+  const heads = [...(p.builtin ? [] : [""]), t("Tür"), t("Frekans"), t("Kazanç"), "Q", ...(p.builtin ? [] : [""])];
   const body = rows.length
     ? el("table", {}, el("thead", {}, el("tr", {}, ...heads.map((h) => el("th", { textContent: h })))), el("tbody", {}, ...rows))
-    : el("p", { className: "empty", textContent: p.builtin ? "Soldan bir profil seç." : "Henüz bant yok. “Bant ekle” ile başla." });
+    : el("p", { className: "empty", textContent: t("Henüz bant yok. “Bant ekle” ile başla.") });
   box.replaceChildren(bar, el("div", { className: "scroll" }, body));
   box.querySelector(".scroll").scrollTop = top;
-  drawPreampNote();
 }
 function editRow(p, b, i) {
-  const on = el("input", { type: "checkbox", checked: b.on, "aria-label": "Bant açık", onchange: () => { b.on = on.checked; edited(); } });
-  const type = el("select", { "aria-label": "Tür", onchange: () => { b.type = type.value; edited(); } },
-    ...Object.entries(eq.TYPES).map(([v, t]) => el("option", { value: v, textContent: t, selected: v === b.type })));
+  const on = el("input", { type: "checkbox", checked: b.on, "aria-label": t("Bant açık"), onchange: () => { b.on = on.checked; edited(); } });
+  const type = el("select", { "aria-label": t("Tür"), onchange: () => { b.type = type.value; edited(); } },
+    ...Object.entries(eq.TYPES).map(([v, name]) => el("option", { value: v, textContent: t(name), selected: v === b.type })));
   const cells = [on, type,
-    el("span", {}, numberInput("Frekans, Hz", b.fc, "fc", 1, (v) => (b.fc = v)), " Hz"),
-    el("span", {}, numberInput("Kazanç, dB", b.gain, "gain", 0.1, (v) => (b.gain = v)), " dB"),
+    el("span", {}, numberInput(t("Frekans, Hz"), b.fc, "fc", 1, (v) => (b.fc = v)), " Hz"),
+    el("span", {}, numberInput(t("Kazanç, dB"), b.gain, "gain", 0.1, (v) => (b.gain = v)), " dB"),
     numberInput("Q", b.q, "q", 0.05, (v) => (b.q = v)),
-    el("button", { textContent: "Kaldır", className: "quiet danger", onclick: () => { p.bands.splice(i, 1); selected = -1; changed(); } })];
+    el("button", { textContent: t("Kaldır"), className: "quiet danger", onclick: () => { p.bands.splice(i, 1); selected = -1; changed(); } })];
   const row = el("tr", { className: i === selected ? "sel" : "" }, ...cells.map((c) => el("td", {}, c)));
   row.onfocusin = () => select(i);
   return row;
@@ -290,11 +294,11 @@ async function loadMeasurements() {
 // Lines to draw, back to front: { cls, name, note, data }. Switching the EQ off only fades its lines.
 function graphLines(freqs) {
   const p = current(), m = measurements && eq.measured(measurements, st.phone, p);
-  const gain = eq.response(p.bands, freqs), fix = { cls: "fix", name: "Düzeltme", data: gain };
+  const gain = eq.response(p.bands, freqs), fix = { cls: "fix", name: t("Düzeltme"), data: gain };
   if (!m) return [fix];
   const raw = m.raw(freqs);
-  return [{ cls: "raw", name: "Normal hali", note: m.who, data: raw }, fix,
-    { cls: "result", name: "Son hali", note: st.power ? undefined : "EQ kapalı", data: raw.map((v, i) => v + gain[i]) }];
+  return [{ cls: "raw", name: t("Normal hali"), note: m.who, data: raw }, fix,
+    { cls: "result", name: t("Son hali"), note: st.power ? undefined : t("EQ kapalı"), data: raw.map((v, i) => v + gain[i]) }];
 }
 
 let geo = null, drag = null;
@@ -315,7 +319,7 @@ function drawGraph() {
   const y = (g) => m.t + ((hi - g) / (hi - lo)) * (H - m.t - m.b);
   geo = { W, H, m, lo, hi, x, y, freqs, every, lines,
     f: (px) => 20 * 1000 ** ((px - m.l) / (W - m.l - m.r)), g: (py) => hi - ((py - m.t) / (H - m.t - m.b)) * (hi - lo) };
-  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${eq.phoneTitle(st.phone)}, ${current().name}. ${lines.map((l) => l.name).join(", ")}` });
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${eq.phoneTitle(st.phone)}, ${profileName(current())}. ${lines.map((l) => l.name).join(", ")}` });
   const gs = 5, labels = [];
   for (let g = Math.ceil(lo / gs) * gs; g <= hi; g += gs) {
     s.append(svg("line", { x1: m.l, x2: W - m.r, y1: y(g), y2: y(g), class: g ? "grid" : "grid zero" }));
@@ -330,7 +334,7 @@ function drawGraph() {
   dots.forEach((b, i) => s.append(svg("circle", { class: `dot${i === selected ? " sel" : ""}${b.on ? "" : " muted"}`, cx: x(b.fc), cy: y(b.gain), r: 7, "data-i": i })));
   $("legend").replaceChildren(...every.map((l) => el("button", { className: l.cls + (lines.includes(l) ? "" : " gone"), "aria-pressed": lines.includes(l), onclick: () => toggleLine(l.cls) }, el("i"), el("span", { textContent: l.name }),
     ...(l.note ? [el("em", { textContent: l.note })] : []))),
-    ...(measurements && every.length === 1 ? [el("em", { textContent: "Bu kulaklığın açık ölçümü yok, sadece düzeltme görünüyor." })] : []));
+    ...(measurements && every.length === 1 ? [el("em", { textContent: t("Bu kulaklığın açık ölçümü yok, sadece düzeltme görünüyor.") })] : []));
   box.querySelector("svg")?.remove();
   box.prepend(s);
 }
@@ -403,7 +407,7 @@ new ResizeObserver(() => st && drawGraph()).observe($("graph"));
 // --- wiring ---------------------------------------------------------------
 $("power").onclick = () => { st.power = !st.power; changed(); };
 $("match").onchange = () => { st.match = $("match").checked; changed(); };
-document.querySelectorAll(".slot").forEach((b) => (b.onclick = () => pick(b.dataset.slot)));
+document.querySelectorAll("[data-slot]").forEach((b) => (b.onclick = () => pick(b.dataset.slot)));
 $("phone").onclick = openPicker;
 loadMeasurements();
 function showSection(name) {
@@ -424,7 +428,7 @@ $("settings").onclick = () => openSettings(true);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("settingsDialog").open) openSettings(false); });
 $("settingsClose").onclick = () => openSettings(false);
 $("phoneClose").onclick = () => $("phoneDialog").close();
-$("phoneSearch").oninput = () => { openId = null; drawPhones(); };
+$("phoneSearch").oninput = drawPhones;
 $("opra").onclick = () => invoke("open_opra").catch(() => {});
 $("phoneDialog").onkeydown = (e) => {
   const all = [...$("phones").querySelectorAll(".pick")], i = all.indexOf(document.activeElement);
@@ -434,12 +438,12 @@ $("phoneDialog").onkeydown = (e) => {
   (e.key === "ArrowDown" ? all[Math.min(i + 1, all.length - 1)] : all[i - 1] ?? $("phoneSearch"))?.focus();
 };
 $("compare").onchange = () => { st = eq.single({ ...st, compare: $("compare").checked }); selected = -1; changed(); };
-function openImport() { $("importName").value = freeName("Yeni profil"); $("importText").value = ""; $("importError").textContent = ""; $("importDialog").showModal(); $("importText").focus(); }
+function openImport() { $("importName").value = freeName(t("Yeni profil")); $("importText").value = ""; $("importError").textContent = ""; $("importDialog").showModal(); $("importText").focus(); }
 $("importOk").onclick = (e) => {
   const r = eq.parse($("importText").value);
-  if (r.bands.length && !r.skipped.length) return addProfile(freeName($("importName").value.trim() || "Yeni profil"), r.bands, r.preamp);
+  if (r.bands.length && !r.skipped.length) return addProfile(freeName($("importName").value.trim() || t("Yeni profil")), r.bands, r.preamp);
   e.preventDefault();
-  $("importError").textContent = r.skipped.length ? `Bu satır desteklenmiyor: ${r.skipped[0]}` : "Metinde filtre bulamadım. “Filter” ile başlayan satırlar olmalı.";
+  $("importError").textContent = r.skipped.length ? t("Bu satır desteklenmiyor: {x}", { x: r.skipped[0] }) : t("Metinde filtre bulamadım. “Filter” ile başlayan satırlar olmalı.");
 };
 // After a mouse click, focus leaves the button so Space keeps meaning "switch A/B".
 document.addEventListener("click", (e) => { if (e.detail) e.target.closest?.("button")?.blur(); });
@@ -455,14 +459,14 @@ const menu = $("menu"), [copyButton, inspectButton] = menu.children;
 document.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   if (!st || menu.contains(e.target)) return;
-  const row = e.target.closest?.("#phones li"), copy = row?.copy ?? (() => eq.text(st.phone, current()));
+  const row = e.target.closest?.("#phones li, #profiles li"), copy = row?.copy ?? (() => asText(st.phone, current()));
   // Showing the numbers of another profile means switching to it.
   inspectButton.hidden = $("settingsDialog").open || $("importDialog").open || (!row && (editing || current().id === "none"));
-  inspectButton.onclick = () => { menu.hidePopover(); row?.select(); if ($("phoneDialog").open) $("phoneDialog").close(); inspect(true); };
+  inspectButton.onclick = () => { menu.hidePopover(); row?.select?.(); if ($("phoneDialog").open) $("phoneDialog").close(); inspect(true); };
   (document.querySelector("dialog:modal") ?? document.body).append(menu); // outside an open dialog it could not be clicked
-  copyButton.textContent = "EQ’yu kopyala";
+  copyButton.textContent = t("EQ’yu kopyala");
   copyButton.onclick = async () => {
-    try { await navigator.clipboard.writeText(copy()); copyButton.textContent = "Kopyalandı"; } catch { copyButton.textContent = "Kopyalanamadı"; }
+    try { await navigator.clipboard.writeText(copy()); copyButton.textContent = t("Kopyalandı"); } catch { copyButton.textContent = t("Kopyalanamadı"); }
     setTimeout(() => menu.hidePopover(), 800);
   };
   menu.hidePopover(); menu.showPopover();
@@ -479,6 +483,26 @@ function setTheme(name) {
 for (const t of themes) t.onchange = () => { localStorage.setItem("theme", t.value); setTheme(t.value); if (st) { st.theme = t.value; save(); } };
 setTheme(themes.find((t) => t.value === localStorage.getItem("theme"))?.value ?? "graphite");
 
+// The page itself is in Turkish; every text and label in it is replaced from its Turkish original.
+const texts = [], walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+while (walker.nextNode()) if (walker.currentNode.data.trim()) texts.push([walker.currentNode, walker.currentNode.data]);
+const labels = ["aria-label", "placeholder"].flatMap((a) => [...document.querySelectorAll(`[${a}]`)].map((n) => [n, a, n.getAttribute(a)]));
+function setLanguage(name) {
+  setLang(name);
+  document.documentElement.lang = lang;
+  for (const [n, text] of texts) n.data = text.replace(text.trim(), () => t(text.trim()));
+  for (const [n, a, text] of labels) n.setAttribute(a, t(text));
+  for (const b of languages) b.setAttribute("aria-pressed", b.dataset.lang === lang);
+  invoke("tray_menu", { open: t("Aç"), quit: t("Çık") }).catch(() => {});
+}
+const languages = [...document.querySelectorAll("[data-lang]")];
+for (const b of languages) b.onclick = () => {
+  localStorage.setItem("lang", b.dataset.lang); setLanguage(b.dataset.lang);
+  if (!$("notice").hidden) notice(...shown);
+  if (st) { st.lang = lang; draw(); save(); }
+};
+setLanguage(localStorage.getItem("lang") ?? (navigator.language.startsWith("tr") ? "tr" : "en"));
+
 const appWindow = window.__TAURI__?.window.getCurrentWindow();
 $("caption").hidden = !appWindow;
 for (const b of document.querySelectorAll("[data-window]")) b.onclick = async () => {
@@ -490,7 +514,7 @@ for (const b of document.querySelectorAll("[data-window]")) b.onclick = async ()
 };
 async function autostart(on) {
   try { $("autostart").checked = await invoke("autostart", { on }); $("autostartError").textContent = ""; }
-  catch (e) { $("autostart").checked = !on; $("autostartError").textContent = String(e); }
+  catch (e) { $("autostart").checked = !on; $("autostartError").textContent = tError(String(e)); }
 }
 $("autostart").onchange = () => autostart($("autostart").checked);
 
@@ -507,6 +531,10 @@ async function start() {
     }
     ready = true;
     outputs = d.outputs;
+    st.lang ??= d.state ? "tr" : lang; // before there was a choice, the app was Turkish
+    if (st.lang !== lang) setLanguage(st.lang);
+    localStorage.setItem("lang", lang);
+    if ("headroom" in st) { delete st.headroom; delete st.trim; } // an earlier build had a switch for it
     st = eq.single(st);
     if (st.theme) { setTheme(st.theme); localStorage.setItem("theme", st.theme); }
     else if (localStorage.getItem("theme")) { st.theme = localStorage.getItem("theme"); if (d.state && sound(d.config) === sound(eq.render(st))) save(); }
@@ -517,7 +545,9 @@ async function start() {
   }
   document.querySelector("section").inert = document.querySelector(".main-header").inert = !ready;
   if (!st) return;
-  draw();
+  draw(); showUsed();
   if (first) openPicker();
+  const row = (await loadDatabase().catch(() => [])).find((r) => r[0] === st.phone.id); // the list may have grown since it was saved
+  if (row) { st = eq.refresh(st, row); drawProfiles(); }
 }
 start();

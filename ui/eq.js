@@ -77,7 +77,7 @@ export function loudness(p) {
   return dB(r.reduce((s, g, i) => s + WEIGHT[i] * 10 ** (g / 10), 0) / WEIGHT_SUM);
 }
 
-// Highest preamp that neither exceeds the profile's own value nor clips.
+// Safe headroom: the profile's own preamp, lowered further if its highest peak would still clip.
 const ceiling = (p) => Math.min(p.preamp, -peak(p));
 
 // One loudness that A, B and "off" can all reach without clipping.
@@ -89,11 +89,18 @@ export function matchedPreamp(p, group) {
 export const allProfiles = (st) => [NONE, ...st.custom.filter((c) => c.phone === st.phone.id), ...st.phone.profiles];
 export const find = (st, id) => allProfiles(st).find((p) => p.id === id) ?? NONE;
 
+// `safe` is the highest gain that cannot clip. `trim` is how far the volume slider is from it:
+// 0 stays on the safe point of every profile, above 0 gives up the headroom.
 export function output(st) {
   const a = find(st, st.a), b = find(st, st.b);
   const p = st.power ? (st.active === "a" ? a : b) : NONE;
-  return { profile: p, preamp: st.match ? matchedPreamp(p, [a, b, NONE]) : p.builtin ? ceiling(p) : p.preamp };
+  const safe = st.match ? matchedPreamp(p, [a, b, NONE]) : ceiling(p);
+  return { profile: p, safe, preamp: clamp(safe + (st.trim ?? 0), [VOLUME_MIN, 0]) };
 }
+export const VOLUME_MIN = -40;
+export const setVolume = (st, dB) => ({ ...st, trim: clamp(dB, [VOLUME_MIN, 0]) - output(st).safe });
+// How far the sound can go over full scale, in dB (0 or less is safe).
+export function overshoot(st) { const o = output({ ...st, power: true }); return o.preamp + peak(o.profile); }
 
 const num = (v, digits) => String(Number(v.toFixed(digits)) || 0);
 function write(comments, profile, preamp) {

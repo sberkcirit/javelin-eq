@@ -2,10 +2,12 @@
 
 use serde::Serialize;
 use std::{
+    ffi::c_void,
     fs::{self, OpenOptions},
     io::{self, Write},
-    os::windows::fs::OpenOptionsExt,
+    os::windows::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::{Path, PathBuf},
+    ptr::null,
     thread::sleep,
     time::Duration,
 };
@@ -127,14 +129,33 @@ pub fn outputs() -> Vec<String> {
 }
 
 /// Opens Equalizer APO's own window for choosing outputs. It needs administrator rights,
-/// so it is started through Explorer, which lets Windows ask for them.
-#[tauri::command]
+/// so it is started through the shell, which lets Windows ask for them.
+#[tauri::command(async)] // waits for the Windows permission prompt, so not on the window's thread
 pub fn choose_outputs() -> Result<(), String> {
-    let selector = app_value("InstallPath")?.join("DeviceSelector.exe");
+    let dir = app_value("InstallPath")?;
+    let selector = dir.join("DeviceSelector.exe");
     if !selector.exists() {
         return Err("Equalizer APO’nun seçim penceresi bulunamadı.".into());
     }
-    std::process::Command::new("explorer.exe").arg(selector).spawn().map(|_| ()).map_err(|e| e.to_string())
+    // It looks for its Qt files in the folder it is started in, so it must be started in its own.
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
+    let (file, folder) = (wide(&selector), wide(&dir));
+    let code = unsafe { ShellExecuteW(null(), null(), file.as_ptr(), null(), folder.as_ptr(), 1) };
+    match code {
+        5 | 33.. => Ok(()), // 5: the user said no to the permission prompt
+        _ => Err(format!("Seçim penceresi açılamadı: {code}")),
+    }
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    fn ShellExecuteW(window: *const c_void, verb: *const u16, file: *const u16, args: *const u16, folder: *const u16, show: i32) -> isize;
+}
+
+/// Whether the user chose English, for the tray menu while no window is open.
+pub fn english() -> bool {
+    let raw = config_dir().ok().and_then(|d| fs::read_to_string(d.join(STATE_FILE)).ok());
+    raw.and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok()).is_some_and(|s| s["lang"] == "en")
 }
 
 #[tauri::command]
@@ -146,7 +167,7 @@ pub fn load() -> Result<Loaded, String> {
         None
     } else {
         // Never fall back to defaults here: the next save would erase the user's profiles.
-        Some(serde_json::from_str(&raw).map_err(|e| format!("{STATE_FILE} bozuk: {e}"))?)
+        Some(serde_json::from_str(&raw).map_err(|e| format!("Profil dosyası bozuk: {e}"))?)
     };
     Ok(Loaded { config, state, outputs: outputs() })
 }

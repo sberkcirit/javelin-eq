@@ -15,6 +15,14 @@ fn open_opra() -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg("https://github.com/opra-project/OPRA").spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// The tray menu's two items, kept to rename them when the language changes.
+struct TrayMenu([MenuItem<tauri::Wry>; 2]);
+
+#[tauri::command]
+fn tray_menu(items: tauri::State<TrayMenu>, open: &str, quit: &str) -> Result<(), String> {
+    items.0[0].set_text(open).and_then(|_| items.0[1].set_text(quit)).map_err(|e| e.to_string())
+}
+
 /// Shows the window. Closing destroys it, so in the tray the app uses almost no memory.
 fn open_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -27,8 +35,8 @@ fn open_window(app: &AppHandle) {
     std::thread::spawn(move || {
         let mut win = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
             .title("Javelin EQ")
-            .inner_size(920.0, 640.0)
-            .min_inner_size(760.0, 560.0)
+            .inner_size(1040.0, 760.0)
+            .min_inner_size(800.0, 600.0)
             .decorations(false)
             .background_color(tauri::window::Color(30, 32, 35, 255));
         // HD600_EQ_POS="x,y" opens the window there without taking focus (for testing).
@@ -47,10 +55,12 @@ fn open_window(app: &AppHandle) {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
-        .invoke_handler(tauri::generate_handler![store::load, store::apply, store::outputs, store::choose_outputs, open_opra, autostart::autostart])
+        .invoke_handler(tauri::generate_handler![store::load, store::apply, store::outputs, store::choose_outputs, open_opra, tray_menu, autostart::autostart])
         .setup(|app| {
-            let open = MenuItem::with_id(app, "open", "Aç", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Çık", true, None::<&str>)?;
+            let names = if store::english() { ["Open", "Quit"] } else { ["Aç", "Çık"] };
+            let open = MenuItem::with_id(app, "open", names[0], true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", names[1], true, None::<&str>)?;
+            app.manage(TrayMenu([open.clone(), quit.clone()]));
             TrayIconBuilder::with_id("tray")
                 .icon(app.default_window_icon().expect("the app has an icon").clone())
                 .tooltip("Javelin EQ")

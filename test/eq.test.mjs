@@ -141,3 +141,19 @@ test("the output name gets the right Turkish ending", () => {
   const want = { "Focusrite USB Audio": "da", "27GL850": "da", "HK GO + PLAY": "da", "Kulaklık": "ta", "CABLE Input": "ta", "Voicemeeter In 3": "te" };
   for (const [name, end] of Object.entries(want)) assert.equal(eq.on(name), `${name}’${end}`);
 });
+
+test("the volume slider and its safe point", () => {
+  for (const match of [true, false]) {
+    const st = { ...fresh(), match }, { safe } = eq.output(st);
+    near(eq.output(st).preamp, safe, 1e-9);
+    assert.ok(eq.overshoot(st) <= 1e-9);
+    for (const v of [-40, -20, safe, -3, 0]) near(eq.output(eq.setVolume(st, v)).preamp, v, 1e-9);
+    assert.ok(eq.overshoot(eq.setVolume(st, 0)) > 8);
+    // Left on the safe point, it stays safe on every other profile.
+    const kept = eq.setVolume(st, safe);
+    for (const p of st.phone.profiles) assert.ok(eq.overshoot({ ...kept, a: p.id }) <= 1e-9);
+  }
+  // A too high preamp in an own profile is caught.
+  const own = { ...fresh(), match: false, custom: [{ id: "x", phone: eq.HD600, name: "x", preamp: 0, bands: [{ type: "PK", fc: 100, gain: 6, q: 1, on: true }] }], a: "x" };
+  assert.ok(eq.overshoot(own) <= 1e-9);
+});

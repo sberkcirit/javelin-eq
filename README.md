@@ -12,15 +12,15 @@ Windows için sade bir kulaklık EQ programı. Kulaklığını seçersin, EQ ark
 
 ```
 cargo build --release
-node --test test/eq.test.mjs
+node --test
 cargo test
 ```
 
-Program `target/release/hd600-eq.exe` olarak çıkar.
+Program `target/release/javelin-eq.exe` olarak çıkar.
 
 ## Yapı
 
-- `ui/`: arayüz. EQ hesapları `ui/eq.js` içinde.
+- `ui/`: arayüz (Türkçe ve İngilizce). EQ hesapları `ui/eq.js`, çeviriler `ui/lang.js` içinde.
 - `src/`: ayar dosyasını yazan, tepsi simgesini ve Windows ile başlatmayı yöneten Rust kodu.
 - `tools/`: kulaklık ve ölçüm verisini hazırlar. Önce `build-opra.mjs`, sonra `build-measurements.mjs` çalışır.
 
