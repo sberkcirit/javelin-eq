@@ -618,13 +618,15 @@ function drawUpdate() {
   $("updateText").textContent = checking ? t("Denetleniyor…") : busy ? t("İndiriliyor…") : updateState === "current" ? t("Program güncel.")
     : updateState ? tError(updateState) : available ? t("Sürüm {x} hazır.", { x: available }) : "";
 }
-// The check at start is silent; one asked for by hand also tells that nothing is new, or what went wrong.
+// Most checks are silent and only bring up the button; one asked for by hand also tells that nothing is new, or what went wrong.
+let checked = -Infinity;
 async function checkUpdate(asked) {
   if (updateState === "installing" || updateState === "checking") return;
   if (asked) { updateState = "checking"; drawUpdate(); }
+  checked = performance.now();
   let result = "";
   try { available = await invoke("update_check") || null; if (!available) result = "current"; } catch (e) { result = String(e); }
-  if (updateState !== "installing") updateState = asked ? result : "";
+  if (updateState !== "installing" && (asked || (available && updateState === "current"))) updateState = asked ? result : "";
   drawUpdate();
 }
 async function installUpdate() {
@@ -636,7 +638,13 @@ $("updateCheck").onclick = () => checkUpdate(true);
 $("update").onclick = async () => { await installUpdate(); if (updateState !== "installing") notice(updateState, "Tekrar dene", installUpdate, "error"); };
 $("updateNow").onclick = installUpdate;
 window.__TAURI__?.app.getVersion().then((v) => { version = v; drawUpdate(); }).catch(() => {});
-if (window.__TAURI__) { checkUpdate(false); setInterval(() => checkUpdate(false), 6 * 3600e3); }
+// At start, when the window is used again and now and then in between, so a new version shows up by itself.
+if (window.__TAURI__) {
+  const look = (after) => { if (!available && performance.now() - checked >= after) checkUpdate(false); };
+  look(0);
+  addEventListener("focus", () => look(60e3));
+  setInterval(() => look(0), 10 * 60e3);
+}
 
 const appWindow = window.__TAURI__?.window.getCurrentWindow();
 $("caption").hidden = !appWindow;

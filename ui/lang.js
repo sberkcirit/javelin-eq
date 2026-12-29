@@ -40,6 +40,7 @@ export const EN = {
   "Kurulum başlatılamadı": "Could not start the installer",
   // profiles
   "Dry/Wet": "Dry/Wet",
+  "Yeni sürüm çıkınca Güncelle düğmesi program açıkken de kendiliğinden beliriyor.": "The Update button now also shows up by itself while the app is open.",
   "Safe noktasının üstü, Safe Headroom açıkken de kırmızı görünüyor.": "The part above the Safe point is red with Safe Headroom on too.",
   "Ayarlar ve kulaklık seçimi yumuşakça açılıp kapanıyor.": "Settings and the headphone page now fade in and out.",
   "Kulaklık seçimi de Ayarlar gibi bütün pencereyi kaplıyor. Solda en bilinenleri logolarıyla başta olmak üzere markalar, üstte kulak içi ve kulak üstü gibi türler var.": "Choosing headphones now fills the whole window, like Settings, with brands on the left, best known first with their logos, and types such as in-ear and over-ear at the top.",
