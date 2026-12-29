@@ -1,0 +1,1 @@
+{ "name": "hd600-eq", "private": true, "type": "module", "scripts": { "test": "node --test test/eq.test.mjs" } }

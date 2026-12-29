@@ -1,0 +1,197 @@
+//! Reads and writes the files Equalizer APO watches. All EQ maths lives in ui/eq.js.
+
+use serde::Serialize;
+use std::{
+    fs::{self, OpenOptions},
+    io::{self, Write},
+    os::windows::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+    thread::sleep,
+    time::Duration,
+};
+use winreg::{enums::*, RegKey};
+
+/// First line of every config we write. No colon: Equalizer APO ignores such lines.
+const MARKER: &str = "# HD600-EQ";
+const STATE_FILE: &str = "hd600-eq.json";
+const APP_KEY: &str = r"SOFTWARE\EqualizerAPO";
+const RENDER_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render";
+const APO_GUIDS: [&str; 2] = [
+    "{EACD2258-FCAC-4FF4-B36D-419E924A6D79}",
+    "{EC1CC9CE-FAED-4822-828A-82A81A6F018F}",
+];
+
+#[derive(Serialize)]
+pub struct Loaded {
+    config: String,
+    state: Option<serde_json::Value>,
+    /// Connected outputs on which Equalizer APO is registered.
+    outputs: Vec<String>,
+}
+
+fn app_value(name: &str) -> Result<PathBuf, String> {
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey_with_flags(APP_KEY, KEY_READ | KEY_WOW64_64KEY)
+        .and_then(|k| k.get_value::<String, _>(name))
+        .map(PathBuf::from)
+        .map_err(|_| "Equalizer APO bulunamadı.".into())
+}
+
+fn config_dir() -> Result<PathBuf, String> {
+    if let Ok(dir) = std::env::var("HD600_EQ_CONFIG_DIR") {
+        return Ok(dir.into());
+    }
+    app_value("ConfigPath")
+}
+
+fn read_or_empty(path: &Path) -> io::Result<String> {
+    match fs::read(path) {
+        Ok(b) => Ok(String::from_utf8_lossy(&b).into_owned()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Writes in place with no sharing, so the audio engine never sees half a file.
+/// It retries by itself while the file is locked, and so do we.
+fn write_exclusive(path: &Path, text: &str) -> io::Result<()> {
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    let mut tries = 0;
+    let mut file = loop {
+        match OpenOptions::new().write(true).create(true).truncate(true).share_mode(0).open(path) {
+            Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) && tries < 200 => {
+                tries += 1;
+                sleep(Duration::from_millis(5));
+            }
+            other => break other?,
+        }
+    };
+    file.write_all(text.as_bytes())
+}
+
+/// Keeps a config that somebody else wrote before we replace it.
+fn back_up_foreign(dir: &Path, current: &str) -> io::Result<()> {
+    if current.trim().is_empty() || current.starts_with(MARKER) {
+        return Ok(());
+    }
+    let path = (1..)
+        .map(|n| dir.join(format!("config.yedek-{n}.txt")))
+        .find(|p| !p.exists())
+        .expect("unbounded range");
+    fs::copy(dir.join("config.txt"), path).map(|_| ())
+}
+
+fn save(dir: &Path, config: &str, state: &serde_json::Value) -> io::Result<()> {
+    let config_path = dir.join("config.txt");
+    let state_path = dir.join(STATE_FILE);
+    let current = read_or_empty(&config_path)?;
+    let state_text = serde_json::to_string_pretty(state)?;
+    if read_or_empty(&state_path)? != state_text {
+        write_exclusive(&state_path, &state_text)?;
+    }
+    if current != config {
+        back_up_foreign(dir, &current)?;
+        write_exclusive(&config_path, config)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn outputs() -> Vec<String> {
+    const FX: &str = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}";
+    const DEVICE_NAME: &str = "{b3f8fa53-0004-438e-9003-51a46e139bfc},6";
+    let flags = KEY_READ | KEY_WOW64_64KEY;
+    let Ok(render) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(RENDER_KEY, flags) else {
+        return vec![];
+    };
+    render
+        .enum_keys()
+        .flatten()
+        .filter_map(|id| {
+            let device = render.open_subkey_with_flags(&id, flags).ok()?;
+            if device.get_value::<u32, _>("DeviceState").ok()? != 1 {
+                return None;
+            }
+            let eq = device.open_subkey_with_flags("FxProperties", flags).is_ok_and(|fx| {
+                [1, 2, 5, 6, 7].iter().any(|n| {
+                    fx.get_value::<String, _>(format!("{FX},{n}"))
+                        .is_ok_and(|v| APO_GUIDS.iter().any(|g| g.eq_ignore_ascii_case(&v)))
+                })
+            });
+            if !eq {
+                return None;
+            }
+            device.open_subkey_with_flags("Properties", flags).ok()?.get_value(DEVICE_NAME).ok()
+        })
+        .collect()
+}
+
+/// Opens Equalizer APO's own window for choosing outputs. It needs administrator rights,
+/// so it is started through Explorer, which lets Windows ask for them.
+#[tauri::command]
+pub fn choose_outputs() -> Result<(), String> {
+    let selector = app_value("InstallPath")?.join("DeviceSelector.exe");
+    if !selector.exists() {
+        return Err("Equalizer APO’nun seçim penceresi bulunamadı.".into());
+    }
+    std::process::Command::new("explorer.exe").arg(selector).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn load() -> Result<Loaded, String> {
+    let dir = config_dir()?;
+    let config = read_or_empty(&dir.join("config.txt")).map_err(|e| format!("Ayar dosyası okunamadı: {e}"))?;
+    let raw = read_or_empty(&dir.join(STATE_FILE)).map_err(|e| format!("Profiller okunamadı: {e}"))?;
+    let state = if raw.trim().is_empty() {
+        None
+    } else {
+        // Never fall back to defaults here: the next save would erase the user's profiles.
+        Some(serde_json::from_str(&raw).map_err(|e| format!("{STATE_FILE} bozuk: {e}"))?)
+    };
+    Ok(Loaded { config, state, outputs: outputs() })
+}
+
+#[tauri::command]
+pub fn apply(config: String, state: serde_json::Value) -> Result<(), String> {
+    save(&config_dir()?, &config, &state).map_err(|e| format!("Ayar dosyası yazılamadı: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("hd600-eq-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn backs_up_a_foreign_config_once() {
+        let dir = temp("backup");
+        fs::write(dir.join("config.txt"), "Preamp: -6 dB").unwrap();
+        save(&dir, "# HD600-EQ\r\nPreamp: -1 dB", &json!({"a": 1})).unwrap();
+        save(&dir, "# HD600-EQ\r\nPreamp: -2 dB", &json!({"a": 2})).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("config.yedek-1.txt")).unwrap(), "Preamp: -6 dB");
+        assert!(!dir.join("config.yedek-2.txt").exists());
+        assert!(fs::read_to_string(dir.join("config.txt")).unwrap().ends_with("-2 dB"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn waits_for_a_locked_file() {
+        let dir = temp("lock");
+        let path = dir.join("config.txt");
+        let lock = OpenOptions::new().write(true).create(true).truncate(true).share_mode(0).open(&path).unwrap();
+        let t = std::thread::spawn(move || {
+            sleep(Duration::from_millis(60));
+            drop(lock);
+        });
+        write_exclusive(&path, "ok").unwrap();
+        t.join().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "ok");
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

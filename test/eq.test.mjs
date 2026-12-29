@@ -1,0 +1,143 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import * as eq from "../ui/eq.js";
+const db = JSON.parse(readFileSync(new URL("../ui/opra.json", import.meta.url), "utf8"));
+const hd600 = eq.toPhone(db.find((r) => r[0] === eq.HD600));
+const fresh = () => eq.initialState(hd600);
+const near = (a, b, t = 0.02) => assert.ok(Math.abs(a - b) < t, `${a} != ${b}`);
+const at = (b, f) => eq.response([{ on: true, ...b }], [f])[0];
+
+test("bands reach their gain where they should", () => {
+  near(at({ type: "PK", fc: 1000, gain: -4, q: 2 }, 1000), -4);
+  near(at({ type: "LSC", fc: 200, gain: 6, q: 0.7 }, 1), 6);
+  near(at({ type: "LSC", fc: 200, gain: 6, q: 0.7 }, 200), 3);
+  near(at({ type: "HSC", fc: 5000, gain: -3, q: 0.7 }, 5000), -1.5);
+  near(at({ type: "HSC", fc: 5000, gain: -3, q: 0.7 }, 23900), -3);
+  near(at({ type: "LP", fc: 1000, gain: 0, q: 0.7071 }, 1000), -3.01);
+  near(at({ type: "LP", fc: 1000, gain: 0, q: 0.7071 }, 20), 0);
+});
+
+test("HD 600 starts with oratory1990's preset and keeps Düz", () => {
+  assert.equal(hd600.profiles[0].source, "oratory1990");
+  assert.equal(hd600.profiles[0].preamp, -9.3);
+  assert.equal(hd600.profiles[1].id, "flat");
+  assert.match(eq.render(fresh()), /Preamp: -9\.3 dB\r\nFilter: ON PK Fc 20 Hz Gain 4 dB Q 1\.1\r\n/);
+});
+
+test("matched output is equally loud and never clips", () => {
+  const st = { ...fresh(), b: "flat" };
+  const ls = [st, { ...st, active: "b" }, { ...st, power: false }].map((s) => {
+    const o = eq.output(s);
+    assert.ok(o.preamp + eq.peak(o.profile) <= 1e-9);
+    return o.preamp + eq.loudness(o.profile);
+  });
+  near(ls[0], ls[1], 1e-9); near(ls[0], ls[2], 1e-9);
+});
+
+test("without matching, off is untouched audio", () => {
+  const off = eq.render({ ...fresh(), match: false, power: false });
+  assert.match(off, /Preamp: 0 dB/); assert.doesNotMatch(off, /Filter/);
+});
+
+test("every database profile renders, reads back unchanged and does not clip", () => {
+  let n = 0;
+  for (const row of db) {
+    const phone = eq.toPhone(row);
+    assert.ok(phone.brand && phone.model && phone.profiles.length, row[0]);
+    assert.equal(new Set(phone.profiles.map((p) => p.id)).size, phone.profiles.length);
+    assert.equal(new Set(phone.profiles.map((p) => p.name + "|" + p.source)).size, phone.profiles.length, row[0]);
+    for (const p of phone.profiles) {
+      n++;
+      const st = { ...eq.initialState(phone), a: p.id, match: false };
+      const o = eq.output(st);
+      assert.ok(Number.isFinite(o.preamp) && o.preamp + eq.peak(p) <= 1e-9, p.id);
+      const back = eq.parse(eq.render(st));
+      assert.equal(back.skipped.length, 0, p.id);
+      assert.equal(back.bands.length, p.bands.length, p.id);
+      back.bands.forEach((b, i) => {
+        const w = p.bands[i];
+        assert.ok(b.type === w.type && Math.abs(b.fc - w.fc) <= 0.05 && Math.abs(b.gain - w.gain) <= 0.005 && Math.abs(b.q - w.q) <= 0.0005, p.id);
+      });
+    }
+  }
+  assert.ok(n > 11000);
+});
+
+test("search ignores spacing and puts the exact model first", () => {
+  for (const [q, want] of [["hd600", "HD600"], ["sennheiser hd 600", "HD600"], ["HD 650", "HD650"], ["wh-1000xm4", "WH-1000XM4"]])
+    assert.equal(eq.search(db, q)[0]?.[2].replace(/ /g, ""), want, q);
+  assert.equal(eq.search(db, "").length, 0);
+  assert.equal(eq.search(db, "yokboylebirsey").length, 0);
+});
+
+test("a headphone gets its last choice back, and own profiles stay with it", () => {
+  const other = eq.toPhone(db.find((r) => r[0] !== eq.HD600));
+  let st = { ...fresh(), a: "flat", custom: [{ id: "p1", name: "x", bands: [], preamp: 0, phone: eq.HD600 }] };
+  st = eq.usePhone(st, other);
+  assert.equal(st.a, other.profiles[0].id); assert.equal(eq.find(st, "p1"), eq.NONE);
+  st = eq.usePhone(st, hd600);
+  assert.equal(st.a, "flat"); assert.equal(eq.find(st, "p1").name, "x"); assert.deepEqual(Object.keys(st.picks), [other.id]);
+});
+
+test("version 1 settings keep their sound", () => {
+  const st = eq.migrate({ version: 1, power: true, match: true, active: "a", a: "harman", b: "none", custom: [{ id: "p1" }] }, hd600);
+  assert.equal(eq.find(st, st.a), hd600.profiles[0]); assert.equal(st.custom[0].phone, eq.HD600);
+});
+
+test("unsupported lines are reported", () => {
+  assert.equal(eq.parse("Filter 1: ON HP Fc 100 Hz\nFilter 2: ON PK Fc 100 Hz Gain 40 dB Q 1").skipped.length, 2);
+});
+
+test("measurements belong to known headphones and the EQ brings them closer to the target", () => {
+  const data = JSON.parse(readFileSync(new URL("../ui/measurements.json", import.meta.url), "utf8"));
+  const freqs = Array.from({ length: 95 }, (_, i) => 45 * 220 ** (i / 94));
+  const spread = (v) => { const m = v.reduce((a, b) => a + b) / v.length; return Math.sqrt(v.reduce((s, x) => s + (x - m) ** 2, 0) / v.length); };
+  let better = 0, n = 0;
+  const rows = new Map(db.map((r) => [r[0], r]));
+  for (const id of Object.keys(data.phones)) {
+    const phone = eq.toPhone(rows.get(id)), p = phone.profiles[0], m = eq.measured(data, phone, p);
+    const raw = m.raw(freqs); assert.ok(raw.every(Number.isFinite), id);
+    if (!m.target || (p.source !== "oratory1990" && !p.name.startsWith(m.who))) continue;
+    const goal = m.target(freqs), gain = eq.response(p.bands, freqs); n++;
+    if (spread(raw.map((v, i) => v + gain[i] - goal[i])) < spread(raw.map((v, i) => v - goal[i]))) better++;
+  }
+  assert.ok(n > 3000 && better / n > 0.97, `${better}/${n}`);
+  assert.equal(eq.measured(data, hd600, hd600.profiles[0]).who, "oratory1990");
+  assert.equal(eq.measured(data, hd600, hd600.profiles[1]).target, null);
+});
+
+test("without A/B there is one profile, and turning A/B off keeps the sound", () => {
+  const ab = { ...fresh(), compare: true, b: "flat", active: "b" };
+  const one = eq.single({ ...ab, compare: false });
+  assert.deepEqual([one.a, one.b, one.active, one.power], ["flat", "none", "a", true]);
+  const off = eq.single({ ...ab, compare: false, b: "none" });
+  assert.deepEqual([off.a, off.power], [hd600.profiles[0].id, false]);
+  assert.equal(eq.output(off).profile, eq.NONE);
+  const { compare, ...old } = fresh();
+  assert.equal(eq.render(eq.single(old)), eq.render(fresh()));
+});
+
+test("a newer database never changes the profile in use, and missing choices fall back", () => {
+  const old = structuredClone(hd600); old.profiles.push({ ...eq.NONE, id: "gone", name: "Eski" }); old.profiles[0].preamp = -8;
+  const row = db.find((r) => r[0] === eq.HD600);
+  const st = eq.refresh({ ...fresh(), phone: old, a: old.profiles[0].id }, row);
+  assert.equal(eq.find(st, st.a).preamp, -8); assert.equal(eq.find(st, "gone"), eq.NONE);
+  assert.equal(eq.find(eq.refresh({ ...fresh(), phone: old, a: "gone" }, row), "gone").name, "Eski");
+  const other = eq.toPhone(db.find((r) => r[0] !== eq.HD600));
+  const back = eq.usePhone({ ...eq.usePhone(fresh(), other), picks: { [eq.HD600]: { a: "gone", b: "gone", active: "a" } } }, hd600);
+  assert.deepEqual([back.a, back.b, back.power], [hd600.profiles[0].id, "none", true]);
+});
+
+test("a copied profile reads back as the same sound", () => {
+  const p = hd600.profiles[0], r = eq.parse(eq.text(hd600, p));
+  assert.equal(r.skipped.length, 0);
+  assert.equal(r.bands.length, p.bands.length);
+  assert.ok(Math.max(...eq.response(r.bands, [30, 100, 1000, 5000, 12000]).map((v, i) => Math.abs(v - eq.response(p.bands, [30, 100, 1000, 5000, 12000])[i]))) < 0.02);
+  assert.ok(eq.text(hd600, p).startsWith("# Sennheiser HD 600 - "));
+});
+
+test("the output name gets the right Turkish ending", () => {
+  const want = { "Focusrite USB Audio": "da", "27GL850": "da", "HK GO + PLAY": "da", "Kulaklık": "ta", "CABLE Input": "ta", "Voicemeeter In 3": "te" };
+  for (const [name, end] of Object.entries(want)) assert.equal(eq.on(name), `${name}’${end}`);
+});

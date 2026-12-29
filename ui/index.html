@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Javelin EQ</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="titlebar" data-tauri-drag-region>
+  <p><img src="icon.svg" alt="" width="18" height="18">Javelin EQ</p>
+  <div id="caption" hidden>
+    <button tabindex="-1" data-window="minimize" aria-label="Simge durumuna küçült"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
+    <button tabindex="-1" data-window="toggleMaximize" aria-label="Ekranı kapla"><svg viewBox="0 0 10 10"><path d="M.5.5h9v9h-9z"/></svg></button>
+    <button tabindex="-1" data-window="close" class="close" aria-label="Kapat"><svg viewBox="0 0 10 10"><path d="m0 0 10 10M10 0 0 10"/></svg></button>
+  </div>
+</header>
+<main>
+  <div class="main-header">
+    <button id="phone"><h1 id="model"></h1><small id="profile"></small></button>
+    <div id="slots" class="tabs" role="group" aria-label="Karşılaştırma">
+      <button class="slot a" data-slot="a"><b>A</b><span></span></button>
+      <button class="slot b" data-slot="b"><b>B</b><span></span></button>
+    </div>
+    <span id="powerText"></span>
+    <button id="power" class="power" role="switch" aria-label="EQ"><span class="track"><i></i></span></button>
+    <button id="settings" class="quiet" aria-label="Ayarlar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5h7m4 0h2M1.5 11.5h2m4 0h7"/><circle cx="10.5" cy="4.5" r="2"/><circle cx="5.5" cy="11.5" r="2"/></svg></button>
+  </div>
+  <div id="notice" role="alert" hidden><span></span><button class="primary" hidden></button></div>
+  <section>
+    <div id="graph" class="graph"></div>
+    <div id="legend" class="legend"></div>
+    <div id="editor" class="editor"></div>
+  </section>
+</main>
+<dialog id="phoneDialog" aria-labelledby="phoneTitle">
+  <header><h2 id="phoneTitle">Kulaklığını seç</h2><button id="phoneClose">Kapat</button></header>
+  <input id="phoneSearch" type="search" placeholder="Marka ya da model yaz" aria-label="Kulaklık ara" autocomplete="off" spellcheck="false">
+  <p id="phoneInfo" role="status"></p>
+  <ul id="phones"></ul>
+  <footer><button id="create" class="primary" popovertarget="createMenu">Oluştur</button></footer>
+  <div id="createMenu" class="menu" popover>
+    <small id="createFor"></small>
+    <button id="createEmpty">Boş profil</button>
+    <button id="createText">Metinden al</button>
+  </div>
+</dialog>
+<dialog id="settingsDialog" aria-labelledby="settingsTitle">
+  <nav>
+    <button id="settingsClose"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3m4.5-4.5L3 8l4.5 4.5"/></svg>Uygulamaya dön</button>
+    <h2 id="settingsTitle">Ayarlar</h2>
+    <button data-section="general">Genel</button>
+    <button data-section="changelog">Değişiklik geçmişi</button>
+    <button data-section="about">Hakkında</button>
+  </nav>
+  <div class="sections">
+    <div id="settings-general">
+      <h2>Genel</h2>
+  <h3>Tema</h3>
+    <div class="themes" role="radiogroup" aria-label="Tema">
+      <label><input type="radio" name="theme" value="graphite" aria-label="Koyu gri · Mavi"><span data-swatch="graphite"></span>Koyu gri</label>
+      <label><input type="radio" name="theme" value="green" aria-label="Yeşil"><span data-swatch="green"></span>Yeşil</label>
+      <label><input type="radio" name="theme" value="sunset" aria-label="Mürdüm"><span data-swatch="sunset"></span>Mürdüm</label>
+      <label><input type="radio" name="theme" value="lagoon" aria-label="Turkuaz · Altın"><span data-swatch="lagoon"></span>Turkuaz</label>
+      <label><input type="radio" name="theme" value="galatasaray" aria-label="Galatasaray · Sarı kırmızı"><span data-swatch="galatasaray"></span>Galatasaray</label>
+    </div>
+  <h3>Ses</h3>
+  <div class="output"><button id="changeOutput" aria-label="Ses çıkışını değiştir"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.5h11m-3-3 3 3-3 3M14 10.5H3m3-3-3 3 3 3"/></svg></button><span><span id="outputText" role="status"></span><small>Değiştir düğmesi Equalizer APO’nun seçim penceresini açar, Windows izin ister.</small></span></div>
+  <p id="outputError" role="alert"></p>
+  <label class="check"><input type="checkbox" id="match"><span>Sesi eşitle<small>EQ açıkken de kapalıyken de ses aynı yükseklikte kalır.</small></span></label>
+  <label class="check"><input type="checkbox" id="compare"><span>A/B karşılaştırma<small>İki profili yan yana seçip aralarında geçersin.</small></span></label>
+  <h3>Program</h3>
+  <label class="check"><input type="checkbox" id="autostart"><span>Windows ile başlat<small>Bilgisayar açılınca sessizce sağ alttaki simgelerin yanında bekler.</small></span></label>
+  <p id="autostartError" role="alert"></p>
+    </div>
+    <!-- OPRA asks apps that browse its data for the logo, a short description and the link. -->
+    <div id="settings-about" hidden>
+      <h2>Hakkında</h2>
+      <h3>Kulaklıklar ve EQ profilleri</h3>
+      <button id="opra" class="quiet"><img src="opra-logo.png" alt="OPRA"></button>
+      <p>OPRA, kulaklıkları ve onlara uygun EQ ayarlarını toplayan, toplulukça hazırlanan açık bir veritabanıdır. Logoya tıklayınca sayfası açılır. Lisansı CC BY-SA 4.0. Her profilin altında onu hazırlayanın adı yazar.</p>
+      <h3>Ölçümler</h3>
+      <p>Kulaklıkların normal hali AutoEq projesinden gelir (MIT lisansı, Jaakko Pasanen). Ölçenin adı grafiğin altında yazar.</p>
+      <h3>Ses motoru</h3>
+      <p>Sesi Equalizer APO işler. Javelin EQ onun ayar dosyasını yazar.</p>
+    </div>
+    <!-- Newest first. Add an entry for every change the user can see. -->
+    <div id="settings-changelog" tabindex="0" hidden>
+      <h2>Değişiklik geçmişi</h2>
+      <p class="hint">Eklenen özellikleri ve yapılan düzeltmeleri tarih sırasıyla gör.</p>
+      <article>
+        <h4><time datetime="2026-12-29">29 Aralık 2026</time> · Javelin EQ</h4>
+        <ul>
+          <li>Programın adı Javelin EQ oldu, yeni bir ikonu var.</li>
+          <li>EQ’nun çalıştığı ses çıkışı Ayarlar’a taşındı, oradan değiştirebilirsin.</li>
+          <li>Sol üstte kulaklığın altında artık seçili profilin adı yazıyor.</li>
+          <li>Ayrıntılar düğmesi kalktı. Bant sayılarını görmek için sağ tıklayıp İncele’ye bas.</li>
+          <li>Kulaklığın bütün profilleri doğrudan listeleniyor. Kendi profilini sağ alttaki Oluştur ile yapabilirsin.</li>
+          <li>Veritabanı ve lisans bilgileri Ayarlar’daki Hakkında bölümüne taşındı.</li>
+          <li>Grafiğin altındaki bir çizgi adına tıklayınca o çizgi gizleniyor, tekrar tıklayınca geri geliyor.</li>
+          <li>EQ’yu kapatınca grafik yerinde kalıyor, sadece düzeltme ve son hali soluklaşıyor.</li>
+          <li>Grafik pencerenin bir kenarından öbürüne yayıldı.</li>
+          <li>Sağ tıklayınca EQ’yu kopyalayabilirsin. Bir profilin üstündeyken o profili kopyalar.</li>
+          <li>Pencereyi kapatınca program sağ alttaki simgelerin yanına iner. Tamamen kapatmak için simgeye sağ tıklayıp Çık’a bas.</li>
+          <li>Ayarlar’a Windows ile başlat eklendi.</li>
+          <li>Grafikte ya da açıklamada bir çizginin üstüne gelince diğerleri soluklaşıyor.</li>
+        </ul>
+      </article>
+      <article>
+        <h4><time datetime="2026-12-29">29 Aralık 2026</time> · Daha sade ekran</h4>
+        <ul>
+          <li>Ana ekranda yalnızca kulaklığın, EQ anahtarı ve grafik kaldı. EQ, pencereyi kapatsan da arkada çalışır.</li>
+          <li>Profiller artık kulaklık seçme penceresinde, her kulaklığın altında açılıyor.</li>
+          <li>A/B karşılaştırma isteğe bağlı oldu, Ayarlar’dan açılıyor. Kapalıyken Boşluk tuşu EQ’yu açıp kapatır.</li>
+          <li>Bant sayıları Ayrıntılar düğmesinin arkasına alındı.</li>
+          <li>Tam sürümü olan 5 bant, oktav bant ve grafik EQ profilleri listeden çıkarıldı.</li>
+          <li>Ayarlar artık bütün pencereyi kaplıyor, değişiklik geçmişi de orada.</li>
+        </ul>
+      </article>
+      <article>
+        <h4><time datetime="2026-12-29">29 Aralık 2026</time> · Kulaklığın sesi</h4>
+        <ul>
+          <li>Grafikte kulaklığın normal hali, yapılan düzeltme ve son hali birlikte görünüyor. Ölçümler AutoEq projesinden geliyor.</li>
+          <li>Grafiğin altına hangi çizginin ne olduğunu gösteren açıklama eklendi.</li>
+        </ul>
+      </article>
+      <article>
+        <h4><time datetime="2026-12-29">29 Aralık 2026</time> · Bütün kulaklıklar</h4>
+        <ul>
+          <li>OPRA veritabanındaki 6.132 kulaklık eklendi. Marka ya da model yazarak arayabilirsin.</li>
+          <li>Her kulaklık son seçtiğin profili hatırlıyor.</li>
+          <li>HD 600 için oratory1990’ın kendi Harman ayarı eklendi.</li>
+        </ul>
+      </article>
+      <article>
+        <h4><time datetime="2026-12-29">29 Aralık 2026</time> · Yeni görünüm</h4>
+        <ul>
+          <li>FOD’un tasarımı ve beş teması uygulandı.</li>
+        </ul>
+      </article>
+      <article>
+        <h4><time datetime="2026-12-29">29 Aralık 2026</time> · İlk sürüm</h4>
+        <ul>
+          <li>Sennheiser HD 600 için EQ profilleri, kendi profilini yapma ve metinden profil alma.</li>
+          <li>Sesi eşitle: EQ açıkken de kapalıyken de ses aynı yükseklikte kalır.</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</dialog>
+<dialog id="importDialog">
+  <form method="dialog">
+    <h2>Metinden profil al</h2>
+    <label>Ad <input id="importName" maxlength="40"></label>
+    <label>AutoEq ya da Equalizer APO metni <textarea id="importText" rows="10" spellcheck="false" placeholder="Preamp: -6.3 dB&#10;Filter 1: ON PK Fc 125 Hz Gain -2.7 dB Q 0.55"></textarea></label>
+    <p id="importError" role="alert"></p>
+    <div class="row"><button class="quiet" value="cancel" formnovalidate>Vazgeç</button><button id="importOk" class="primary" value="ok">Profili ekle</button></div>
+  </form>
+</dialog>
+<div id="menu" class="menu" popover><button></button><button>İncele</button></div>
+</body>
+</html>

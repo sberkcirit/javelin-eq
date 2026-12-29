@@ -1,0 +1,83 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod autostart;
+mod store;
+
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+};
+
+/// Opens the page OPRA asks its users to link to.
+#[tauri::command]
+fn open_opra() -> Result<(), String> {
+    std::process::Command::new("explorer.exe").arg("https://github.com/opra-project/OPRA").spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Shows the window. Closing destroys it, so in the tray the app uses almost no memory.
+fn open_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return;
+    }
+    let app = app.clone();
+    // Building a window inside an event handler deadlocks on Windows, so it gets its own thread.
+    std::thread::spawn(move || {
+        let mut win = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .title("Javelin EQ")
+            .inner_size(920.0, 640.0)
+            .min_inner_size(760.0, 560.0)
+            .decorations(false)
+            .background_color(tauri::window::Color(30, 32, 35, 255));
+        // HD600_EQ_POS="x,y" opens the window there without taking focus (for testing).
+        let pos = std::env::var("HD600_EQ_POS").ok().and_then(|v| {
+            let (x, y) = v.split_once(',')?;
+            Some((x.trim().parse::<f64>().ok()?, y.trim().parse::<f64>().ok()?))
+        });
+        win = match pos {
+            Some((x, y)) => win.position(x, y).focused(false),
+            None => win.center(),
+        };
+        let _ = win.build();
+    });
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
+        .invoke_handler(tauri::generate_handler![store::load, store::apply, store::outputs, store::choose_outputs, open_opra, autostart::autostart])
+        .setup(|app| {
+            let open = MenuItem::with_id(app, "open", "Aç", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Çık", true, None::<&str>)?;
+            TrayIconBuilder::with_id("tray")
+                .icon(app.default_window_icon().expect("the app has an icon").clone())
+                .tooltip("Javelin EQ")
+                .menu(&Menu::with_items(app, &[&open, &quit])?)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, e| match e.id.as_ref() {
+                    "open" => open_window(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, e| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                        open_window(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+            if !std::env::args().any(|a| a == autostart::TRAY_ARG) {
+                open_window(app.handle());
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("Javelin EQ could not start")
+        .run(|_, event| {
+            // No code means the last window closed: stay in the tray.
+            if let RunEvent::ExitRequested { code: None, api, .. } = event {
+                api.prevent_exit();
+            }
+        });
+}
