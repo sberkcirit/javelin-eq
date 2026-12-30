@@ -39,6 +39,7 @@ export const EN = {
   "Kurulum başlatılamadı": "Could not start the installer",
   // profiles
   "Dry/Wet": "Dry/Wet",
+  "Dry/Wet artık ses seviyesini değiştirmiyor.": "Dry/Wet no longer changes the volume.",
   "Kulaklık seçimi sadeleşti. Bir modelin sürümleri tek satırda toplanıyor.": "Choosing headphones is simpler. The versions of a model are gathered in one row.",
   "Galatasaray temasında grafikteki mavi çizgi kırmızı oldu.": "The blue line on the graph is red in the Galatasaray theme.",
   "Yeni sürüm çıkınca Güncelle düğmesi program açıkken de kendiliğinden beliriyor.": "The Update button now also shows up by itself while the app is open.",

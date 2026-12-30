@@ -99,8 +99,9 @@ export function mix(p, wet = 1) {
 // `safe` is the highest gain that cannot clip. `trim` is how far the volume slider is from it:
 // 0 stays on the safe point of every profile. Above 0 gives up the headroom, which only happens with `unlimited`.
 export function output(st) {
-  const chosen = mix(find(st, st.a), st.wet), p = st.power ? chosen : NONE;
-  const safe = st.match ? matchedPreamp(p, [chosen, NONE]) : ceiling(p);
+  const full = find(st, st.a), p = st.power ? mix(full, st.wet) : NONE;
+  // Dry/Wet only changes the tone: every mix is as loud as the whole profile, unless that would clip.
+  const safe = Math.min(matchedPreamp(p, st.match ? [full, NONE] : [st.power ? full : NONE]), ceiling(p));
   return { profile: p, safe, preamp: clamp(safe + limited(st, st.trim ?? 0), [VOLUME_MIN, 0]) };
 }
 const limited = (st, trim) => (st.unlimited ? trim : Math.min(trim, 0));

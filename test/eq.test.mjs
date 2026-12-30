@@ -176,13 +176,13 @@ test("text that would change the sound is never dropped silently", () => {
   assert.ok(Object.is(eq.parse(ok).preamp, 0));
 });
 
-test("dry/wet scales the profile and its safe point", () => {
+test("dry/wet scales the profile and keeps it as loud", () => {
   const full = fresh(), at = (wet) => ({ ...full, wet });
   assert.equal(eq.render(at(1)), eq.render(full)); // settings saved before it existed
   assert.match(eq.render(at(0.5)), /Filter: ON PK Fc 20 Hz Gain 2 dB/); // 4 dB in the profile
-  near(eq.output(at(0.5)).safe, eq.output(full).safe / 2, 0.1);
+  const loud = (st) => { const o = eq.output(st); return eq.loudness(o.profile) + o.preamp; };
+  for (const match of [true, false]) for (const w of [0, 0.25, 0.5, 0.75]) near(loud({ ...at(w), match }), loud({ ...full, match }), 0.02);
   for (const match of [true, false]) for (let w = 0; w <= 1; w += 0.05) assert.ok(eq.overshoot({ ...at(w), match }) < 0.01);
-  near(eq.output(at(0)).safe, 0);
   assert.ok(eq.response(eq.output(at(0)).profile.bands, eq.GRID).every((g) => Math.abs(g) < 1e-9));
   assert.equal(full.phone.profiles[0].bands[0].gain, 4); // the profile itself is untouched
   const lp = { preamp: 0, bands: [{ type: "LP", fc: 100, gain: 0, q: 0.7, on: true }] };
