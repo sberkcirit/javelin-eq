@@ -287,6 +287,17 @@ pub struct Request {
     pub clsid: GUID,
     pub input: i32,
     pub output: i32,
+    pub buffer: Buffer,
+}
+
+/// How many samples the driver handles at a time while this plays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Buffer {
+    /// A small one, unless the driver's own is smaller still.
+    Quick,
+    /// The one set in the driver.
+    Own,
+    Samples(i32),
 }
 
 /// Plays until `stop`. `opened` is called each time the driver starts, `tick` a few times a second.
@@ -344,9 +355,13 @@ fn renew(swap: &Mutex<Swap>, controls: &Controls, rate: f64) {
     }
 }
 
-/// About 1.3 ms, in a size the driver takes.
-fn quick_size(low: i32, high: i32, step: i32, rate: f64) -> i32 {
-    let want = (rate / 750.0) as i32;
+/// About 1.3 ms: 64 samples at 48 kHz.
+fn quick(rate: f64) -> i32 {
+    (rate / 750.0) as i32
+}
+
+/// `want` samples, or the next size up that the driver takes.
+fn fitting(want: i32, low: i32, high: i32, step: i32) -> i32 {
     if low <= 0 || low >= high || want <= low {
         return low.max(1);
     }
@@ -409,11 +424,15 @@ unsafe fn open(request: &Request, controls: &Controls, small: bool) -> Result<(S
     }
     // A driver keeps the size it was last given, for every program. So the small one that makes this
     // quick is only borrowed: `Session` puts the user's own back.
-    let quick = quick_size(low, high, step, rate);
-    if small && quick < frames {
+    let wanted = match request.buffer {
+        Buffer::Quick => fitting(quick(rate), low, high, step).min(frames),
+        Buffer::Own => frames,
+        Buffer::Samples(n) => fitting(n, low, high, step),
+    };
+    if small && wanted != frames {
         session.restore = Some((frames, infos.iter().map(|b| BufferInfo { buffers: [null_mut(); 2], ..*b }).collect()));
-        if (v.create_buffers)(driver, infos.as_mut_ptr(), infos.len() as i32, quick, &CALLBACKS) == OK {
-            frames = quick;
+        if (v.create_buffers)(driver, infos.as_mut_ptr(), infos.len() as i32, wanted, &CALLBACKS) == OK {
+            frames = wanted;
             session.buffers = true;
         }
     }
@@ -501,11 +520,13 @@ mod tests {
 
     #[test]
     fn a_small_buffer_the_driver_takes() {
-        assert_eq!(quick_size(16, 1024, 16, 48000.0), 64);
-        assert_eq!(quick_size(64, 2048, -1, 96000.0), 128);
-        assert_eq!(quick_size(256, 256, 0, 48000.0), 256);
-        assert_eq!(quick_size(100, 1000, 7, 44100.0), 100);
-        assert_eq!(quick_size(0, 512, -1, 48000.0), 1); // nonsense from the driver must not hang
+        assert_eq!([32, 128, 256].map(|n| fitting(n, 16, 1024, 16)), [32, 128, 256]);
+        assert_eq!(fitting(256, 16, 192, 16), 192);
+        assert_eq!(fitting(quick(48000.0), 16, 1024, 16), 64);
+        assert_eq!(fitting(quick(96000.0), 64, 2048, -1), 128);
+        assert_eq!(fitting(64, 256, 256, 0), 256);
+        assert_eq!(fitting(quick(44100.0), 100, 1000, 7), 100);
+        assert_eq!(fitting(64, 0, 512, -1), 1); // nonsense from the driver must not hang
     }
 
     #[test]

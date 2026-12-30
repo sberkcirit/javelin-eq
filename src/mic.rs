@@ -43,7 +43,7 @@ fn install(dir: &Path) -> std::io::Result<String> {
     }
     for old in fs::read_dir(dir)?.flatten() {
         let file = old.file_name().to_string_lossy().into_owned();
-        if file.starts_with(PREFIX) && file.ends_with(".dll") && file != name {
+        if file.starts_with(PREFIX) && (file.ends_with(".dll") || file.ends_with(".bin")) && file != name && file != levels::FILE {
             let _ = fs::remove_file(old.path());
         }
     }
@@ -74,6 +74,7 @@ pub struct Watching {
 pub struct MicLevels {
     ends: [f32; 2],
     stages: Vec<[f32; 2]>,
+    late: f32,
 }
 
 #[tauri::command]
@@ -99,10 +100,10 @@ pub fn mic_levels(state: tauri::State<Watching>) -> MicLevels {
     }
     if let Some((beat, tops)) = l.0.as_ref().map(Levels::take) {
         if beat != std::mem::replace(&mut l.1, beat) {
-            return MicLevels { ends: tops.ends, stages: tops.stages.into() };
+            return MicLevels { ends: tops.ends, stages: tops.stages.into(), late: tops.late };
         }
     }
-    MicLevels { ends: [heard; 2], stages: vec![] } // no effects are running
+    MicLevels { ends: [heard; 2], stages: vec![], late: 0.0 } // no effects are running
 }
 
 unsafe fn watch(open_for: &Mutex<Open>) -> windows::core::Result<()> {
@@ -171,9 +172,10 @@ pub struct Heard {
 }
 
 /// Plays the microphone on the default output, so you hear what others hear. Without `on` it only
-/// tells whether that is running. `settings` are the effects, `gain` how loud (1 is unchanged).
+/// tells whether that is running. `settings` are the effects, `gain` how loud (1 is unchanged),
+/// `buffer` the samples the driver handles at a time (none: a good small size, 0: leave the driver's).
 #[tauri::command(async)] // opening the devices can take a moment
-pub fn mic_listen(state: tauri::State<Listening>, on: Option<bool>, settings: String, gain: f32) -> Result<Heard, String> {
+pub fn mic_listen(state: tauri::State<Listening>, on: Option<bool>, settings: String, gain: f32, buffer: Option<i32>) -> Result<Heard, String> {
     match on {
         None => {}
         Some(false) => state.stop(),
@@ -187,9 +189,14 @@ pub fn mic_listen(state: tauri::State<Listening>, on: Option<bool>, settings: St
             });
             let (tell, started) = mpsc::channel();
             let p = player.clone();
+            let buffer = match buffer {
+                None => asio::Buffer::Quick,
+                Some(n) if n <= 0 => asio::Buffer::Own,
+                Some(n) => asio::Buffer::Samples(n),
+            };
             let thread = std::thread::spawn(move || {
                 // Straight through the sound card's driver where that can be done, else through Windows.
-                if !p.stop.load(Ordering::Relaxed) && direct(&p, &tell).is_none() {
+                if !p.stop.load(Ordering::Relaxed) && direct(&p, buffer, &tell).is_none() {
                     // SAFETY: COM calls; everything made in there is used and dropped on this thread.
                     if let Err(e) = unsafe { play(&p.stop, &tell) } {
                         let _ = tell.send(Err(format!("Mikrofon dinlenemedi: {}", e.message())));
@@ -216,7 +223,7 @@ pub fn mic_update(state: tauri::State<Listening>, settings: String, gain: f32) {
 }
 
 /// The driver that has both the microphone and the headphones on it, and which of its sockets.
-unsafe fn driver() -> Option<(asio::Request, IAudioEndpointVolume)> {
+unsafe fn driver(buffer: asio::Buffer) -> Option<(asio::Request, IAudioEndpointVolume)> {
     let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
     let (mic, out) = (microphone(&devices).ok()?, devices.GetDefaultAudioEndpoint(eRender, eConsole).ok()?);
     let (mic, name) = (store::device_names(true, &id_of(&mic).ok()?)?, store::device_names(false, &id_of(&out).ok()?)?);
@@ -226,15 +233,15 @@ unsafe fn driver() -> Option<(asio::Request, IAudioEndpointVolume)> {
         return None;
     }
     let clsid = CLSIDFromString(&windows::core::HSTRING::from(&found.1)).ok()?;
-    let request = asio::Request { clsid, input: asio::first_channel(&mic.1), output: asio::first_channel(&name.1) };
+    let request = asio::Request { clsid, input: asio::first_channel(&mic.1), output: asio::first_channel(&name.1), buffer };
     Some((request, out.Activate(CLSCTX_ALL, None).ok()?))
 }
 
 /// None when there is no such driver or it did not open, so nothing was played.
-fn direct(player: &Player, tell: &mpsc::Sender<Result<(), String>>) -> Option<()> {
+fn direct(player: &Player, buffer: asio::Buffer, tell: &mpsc::Sender<Result<(), String>>) -> Option<()> {
     // SAFETY: COM on this thread, in the kind of apartment the drivers want.
     let _com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    let result = unsafe { driver() }.and_then(|(request, volume)| {
+    let result = unsafe { driver(buffer) }.and_then(|(request, volume)| {
         let done = asio::play(
             &request,
             &player.controls,
@@ -370,11 +377,12 @@ mod tests {
     #[test]
     #[ignore]
     fn the_driver_plays_in_silence() {
+        let buffer = std::env::var("JAVELIN_BUFFER").ok().and_then(|n| n.parse().ok()).map_or(asio::Buffer::Quick, asio::Buffer::Samples);
         let controls = Controls::new("input 3\ncomp -26 3 5".into());
         let stop = AtomicBool::new(false);
         let ticks = AtomicU32::new(0);
         let _com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        let (request, _) = unsafe { driver() }.expect("a driver with both");
+        let (request, _) = unsafe { driver(buffer) }.expect("a driver with both");
         let opened = Mutex::new(None);
         asio::play(&request, &controls, &stop, |o| *opened.lock().unwrap() = Some(o), || {
             let n = ticks.fetch_add(1, Ordering::Relaxed);
@@ -404,10 +412,12 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("javelin-mic-old.dll"), "x").unwrap();
         fs::write(dir.join("other.dll"), "x").unwrap();
+        fs::write(dir.join("javelin-mic-levels.bin"), "x").unwrap();
         let path = install(&dir).unwrap();
         assert_eq!(install(&dir).unwrap(), path);
         assert_eq!(fs::read(&path).unwrap(), PLUGIN);
         assert!(Levels::open(&dir.join(levels::FILE)).is_ok());
+        assert!(!dir.join("javelin-mic-levels.bin").exists());
         assert!(!dir.join("javelin-mic-old.dll").exists() && dir.join("other.dll").exists());
         fs::remove_dir_all(dir).unwrap();
     }

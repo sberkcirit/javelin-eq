@@ -2,15 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as eq from "../ui/eq.js";
-import { FX, add, bands, choose, decay, duplicate, effect, initialMic, keep, live, lowCut, move, number, remove, rename, render, saveAs, stage, settings } from "../ui/mic.js";
+import { FX, add, bands, choose, SPLIT, MOST, decay, duplicate, effect, initialMic, keep, live, lowCut, move, number, band, count, upgrade, remove, rename, render, saveAs, setInput, setSide, side, stage, settings } from "../ui/mic.js";
 
 test("the settings are written the way the plug-in reads them", () => {
-  assert.equal(settings(initialMic(true)), "input 3\ngate -50\neq 80 0 0 0\ncomp -26 3 5");
+  assert.equal(settings(initialMic(true)), "input 3\ngate -50\neq 80\ncomp -26 3 5");
   const all = { on: true, input: 2, fx: Object.keys(FX).map(effect) }, lines = settings(all).split("\n");
   assert.equal(lines[0], "input 2");
   const chain = readFileSync(new URL("../mic/src/chain.rs", import.meta.url), "utf8");
-  for (const type of Object.keys(FX)) assert.ok(chain.includes(`"${type}"`), type);
-  assert.ok(lines.every((l) => /^[a-z]+( -?\d+(\.\d+)?)+$/.test(l)), lines.join());
+  for (const type of lines.map((l) => l.split(" ")[0])) assert.ok(chain.includes(`"${type}"`), type);
+  assert.ok(lines.every((l) => /^[a-z]+\d?( -?\d+(\.\d+)?)+$/.test(l)), lines.join());
 });
 test("effects that are off or unknown are left out, and broken numbers become safe ones", () => {
   const mic = { on: true, input: 9, fx: [{ type: "gate", on: false, v: [-50] }, { type: "x", on: true, v: [] }, { type: "comp", on: true, v: [NaN, 999] }] };
@@ -64,11 +64,34 @@ test("profiles keep their own effects", () => {
   assert.deepEqual([mic.profile, mic.fx.length, mic.profiles.length], [null, 3, 1]);
   assert.equal(new Set(saveAs(saveAs(mic, "a"), "b").profiles.map((p) => p.id)).size, 3);
 });
+test("each input can have effects of its own", () => {
+  let mic = setInput(saveAs(initialMic(true), "Ses"), SPLIT);
+  assert.equal(settings(mic), "input 1\ngate -50\neq 80\ncomp -26 3 5\ninput 2\ngate -50\neq 80\ncomp -26 3 5");
+  assert.notEqual(mic.fx2[0], mic.fx[0]);
+  mic = setSide(mic, true, add({ ...side(mic, true), fx: [] }, "robot").fx);
+  assert.match(settings(mic), /comp -26 3 5\ninput 2\nrobot 110 1$/);
+  assert.deepEqual([stage(mic, mic.fx[1]), stage(mic, mic.fx2[0]), stage({ ...mic, on: false }, mic.fx2[0])], [1, MOST, -1]);
+  mic = saveAs(mic, "İki"); // both lists belong to the profile
+  mic = setSide(mic, true, []);
+  mic = choose(mic, "m1");
+  assert.equal(mic.fx2[0].type, "robot");
+  mic = choose(mic, "m2");
+  assert.deepEqual(mic.fx2, []);
+  mic.profiles.push({ id: "m9", name: "Eski", fx: [effect("warm")] }); // from before there were two
+  assert.equal(settings(choose(mic, "m9")), "input 1\nwarm 0.3\ninput 2\nwarm 0.3");
+  assert.equal(settings(setInput(mic, 1)), "input 1\ngate -50\neq 80\ncomp -26 3 5");
+  assert.equal(setInput(setInput(mic, 1), SPLIT).fx2.length, 0); // the second list is not lost
+  assert.equal(live({ ...mic, on: false }), "input 1\ninput 2");
+  assert.equal(render({ ...mic, fx: [], fx2: [] }, "a.dll").length, 0);
+  assert.equal(render({ ...mic, fx: [], fx2: [effect("gate")] }, "a.dll").length, 1);
+  assert.equal(render({ ...mic, input: 3, fx: [], fx2: [effect("gate")] }, "a.dll").length, 0);
+});
 test("pictures follow the plug-in", () => {
   const dsp = readFileSync(new URL("../mic/src/dsp.rs", import.meta.url), "utf8");
-  for (const [shape, { fc, q }] of ["Low", "Peak", "High"].map((s, i) => [s, bands([0, 1, 1, 1])[i]]))
-    assert.match(dsp, new RegExp(`Shape::${shape}\\(\\w+ as f64\\), ${fc}\\.0, ${q}, rate`));
-  assert.ok(Math.abs(eq.response(bands([80, 0, 6, 0]), [1000])[0] - 6) < 0.05);
+  for (const [n, rust] of [["1", "Low"], ["2", "High"], ["_", "Peak"]]) assert.ok(dsp.includes(`${n} => Shape::${rust}(db)`));
+  const drawn = [80, ...band(50, 3), ...band(1000, 6.1), ...band(12000, -40)];
+  assert.deepEqual(bands(drawn).map((b) => [b.type, b.fc, b.gain]), [["LSC", 50, 3], ["PK", 1000, 6], ["HSC", 12000, -12]]);
+  assert.ok(Math.abs(eq.response(bands([0, 0, 1000, 6, 3]), [1200])[0] - 2.716) < 0.01);
   assert.ok(Math.abs(lowCut(80, 80) + 3.01) < 0.01 && lowCut(0, 20) === 0);
   assert.ok(decay(1) > decay(0) && decay(0.85) > 2 && decay(0.85) < 3.5);
   const mic = { on: true, input: 3, fx: ["gate", "eq", "comp"].map(effect) };
@@ -89,4 +112,22 @@ test("the headphone's EQ and the microphone's effects stay apart", () => {
   assert.equal(head, comments);
   assert.match(mic, /^VSTPlugin: Library "a.dll" ChunkData "[A-Za-z0-9+/=]+"\r\n$/);
   assert.equal(phone, bands + "EndIf:\r\n");
+});
+test("an EQ holds as many points as its name says", () => {
+  for (const [type, most] of [["eq", 3], ["eq5", 5], ["eq8", 8]]) {
+    const f = effect(type);
+    assert.equal(count(f.v), 0);
+    for (let i = 0; i < 9; i++) f.v.push(...band(200 * (i + 1), 2));
+    const line = settings({ on: true, input: 3, fx: [f] }).split("\n")[1].split(" ");
+    assert.deepEqual([line[0], line.length], ["eq", 2 + 4 * most]);
+  }
+});
+test("an EQ from before sounds the same", () => {
+  const old = { type: "eq", on: true, v: [90, -1.5, -1.5, 2.5] }, five = { type: "eq5", on: true, v: [80, 100, 0, 0.71, 300, 2, 1, 1000, 0, 1, 3500, 0, 1, 9000, 3, 0.71] };
+  const mic = upgrade({ on: true, input: 3, fx: [old, effect("gate"), five], profiles: [{ id: "m1", name: "a", fx: [old] }] });
+  assert.equal(settings(mic), "input 3\neq 90 1 180 -1.5 0.707 0 1000 -1.5 0.6 2 5000 2.5 0.707\ngate -50\neq 80 0 300 2 1 2 9000 3 0.71");
+  assert.equal(count(mic.profiles[0].fx[0].v), 3);
+  assert.deepEqual(upgrade(mic), mic);
+  const eight = { type: "eq8", on: true, v: [80, ...Array.from({ length: 6 }, () => [0, 500, 1, 1]).flat()] }; // as long as an old one, but new
+  assert.deepEqual(upgrade({ on: true, input: 3, fx: [eight] }).fx[0], eight);
 });

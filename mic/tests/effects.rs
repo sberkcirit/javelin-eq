@@ -2,7 +2,7 @@ use javelin_mic::{chain::Chain, dsp::*, pitch::Detector};
 use std::f32::consts::PI;
 
 const RATE: f32 = 48000.0;
-const ALL: &str = "gate -50\ntune 1 0\npitch -3\neq 80 3 -2 4\ndeess 0.6\ncomp -24 4 6\nwarm 0.5\nrobot 110 0.4\nchorus 0.5\ndelay 300 0.5 0.4\nreverb 0.6 0.4";
+const ALL: &str = "gate -50\ntune 1 0\npitch -3\neq 80 1 180 3 0.707 0 1000 -2 0.6 2 5000 4 0.707\ndeess 0.6\ncomp -24 4 6\nwarm 0.5\nrobot 110 0.4\nchorus 0.5\ndelay 300 0.5 0.4\nreverb 0.6 0.4";
 
 struct Rng(u64);
 impl Rng {
@@ -91,13 +91,17 @@ fn the_gate_mutes_pauses_and_keeps_speech() {
 #[test]
 fn eq_bands() {
     let gain = |s: &str, hz: f32| db(rms(tail(&run(s, &sine(hz, 0.05, 0.6)))) / rms(tail(&sine(hz, 0.05, 0.6))));
-    near(gain("eq 0 6 0 0", 50.0), 6.0, 0.5);
-    near(gain("eq 0 6 0 0", 4000.0), 0.0, 0.1);
-    near(gain("eq 0 0 -6 0", 1000.0), -6.0, 0.2);
-    near(gain("eq 0 0 0 6", 14000.0), 6.0, 0.5);
-    near(gain("eq 0 0 0 6", 200.0), 0.0, 0.1);
-    near(gain("eq 100 0 0 0", 100.0), -3.0, 0.2);
-    assert!(gain("eq 100 0 0 0", 30.0) < -18.0);
+    near(gain("eq 0 1 180 6 0.707 0 1000 0 0.6 2 5000 0 0.707", 50.0), 6.0, 0.5);
+    near(gain("eq 0 1 180 6 0.707 0 1000 0 0.6 2 5000 0 0.707", 4000.0), 0.0, 0.1);
+    near(gain("eq 0 1 180 0 0.707 0 1000 -6 0.6 2 5000 0 0.707", 1000.0), -6.0, 0.2);
+    near(gain("eq 0 1 180 0 0.707 0 1000 0 0.6 2 5000 6 0.707", 14000.0), 6.0, 0.5);
+    near(gain("eq 0 1 180 0 0.707 0 1000 0 0.6 2 5000 6 0.707", 200.0), 0.0, 0.1);
+    near(gain("eq 100 1 180 0 0.707 0 1000 0 0.6 2 5000 0 0.707", 100.0), -3.0, 0.2);
+    near(gain("eq 0 0 1000 6 3", 1000.0), 6.0, 0.1);
+    near(gain("eq 0 0 1000 6 3", 1200.0), 2.716, 0.15); // as ui/eq.js draws it
+    near(gain("eq 0 0 300 2 1 0 8000 -9 4", 8000.0), -9.0, 0.2);
+    near(gain("eq 0 0 x 6 1 0 1000 6", 1000.0), 0.0, 0.1); // broken and unfinished bands are left out
+    assert!(gain("eq 100 1 180 0 0.707 0 1000 0 0.6 2 5000 0 0.707", 30.0) < -18.0);
 }
 
 #[test]
@@ -219,7 +223,7 @@ fn how_late_and_how_heavy() {
     // Late: where the voice fits its own past best.
     let mut r = Rng(5);
     let x: Vec<f32> = voice(|t| 120.0 + 60.0 * (3.0 * t).sin(), 0.3, 1.0).iter().map(|v| v + (r.next() - 0.5) * 0.02).collect();
-    for s in ["", "gate -50", "eq 80 3 0 3", "comp -24 4 6", "deess 0.5", "warm 0.4", "tune 1 0", "pitch 0", "pitch 1", ALL] {
+    for s in ["", "gate -50", "eq 80 1 180 3 0.707 0 1000 0 0.6 2 5000 3 0.707", "comp -24 4 6", "deess 0.5", "warm 0.4", "tune 1 0", "pitch 0", "pitch 1", ALL] {
         let y = run(s, &x);
         let fit = |d: usize| (24000..40000).map(|i| y[i] * x[i - d]).sum::<f32>();
         let late = (0..2400).max_by(|a, b| fit(*a).total_cmp(&fit(*b))).unwrap();
@@ -231,4 +235,42 @@ fn how_late_and_how_heavy() {
         std::hint::black_box(run(s, &x));
         println!("load {:5.2}% of one core  {}", t.elapsed().as_secs_f32() * 10.0, s.replace('\n', ", "));
     }
+}
+
+#[test]
+fn each_input_has_its_own_effects() {
+    let (a, b) = (sine(200.0, 0.2, 0.5), sine(3000.0, 0.2, 0.5));
+    let both = |settings: &str, stereo| {
+        let mut c = Chain::new(settings, RATE, stereo);
+        let out: Vec<f32> = a.iter().zip(&b).map(|(l, r)| c.run(*l, *r)).collect();
+        (out, c.tops)
+    };
+    let alone = |settings: &str, x: &[f32]| run(settings, x);
+    let (out, tops) = both("input 1\ngate -50\ncomp -30 4 6\ninput 2\ncomp -40 8 0", true);
+    let (one, two) = (alone("gate -50\ncomp -30 4 6", &a), alone("comp -40 8 0", &b));
+    for i in 0..out.len() - 2000 {
+        // The limiter looks ahead, so everything is late by the same amount as when alone.
+        near(out[i], one[i] + two[i], 0.002);
+    }
+    assert!(tops.stages[1][0] > 0.15 && tops.stages[16][0] > 0.15 && tops.stages[2] == [0.0; 2] && tops.stages[17] == [0.0; 2]);
+    // An input without effects goes through as it is.
+    near(rms(tail(&both("input 1\ninput 2\ngate -50", true).0)), 0.2, 0.01);
+    // A microphone with one channel has no second voice, and more lists are not read.
+    assert_eq!(both("input 1\nwarm 0.5\ninput 2\nrobot 110 1", false).0, alone("warm 0.5", &a));
+    assert_eq!(both("input 1\ninput 2\ninput 1\nrobot 110 1", true).0, both("input 1\ninput 2", true).0);
+}
+
+#[test]
+fn it_tells_how_late_it_is() {
+    let x = voice(|_| 140.0, 0.3, 1.0);
+    let late = |settings: &str| {
+        let mut c = Chain::new(settings, RATE, true);
+        let all: Vec<f32> = x.iter().map(|v| (c.run(*v, *v), c.late()).1).collect();
+        all[24000..].iter().sum::<f32>() / 24000.0
+    };
+    near(late(""), 1.52, 0.02);
+    near(late("gate -50\neq 80 1 180 3 0.707 0 1000 0 0.6 2 5000 3 0.707\ncomp -24 4 6\ndelay 300 0.5 0.4\nreverb 0.6 0.4"), 1.52, 0.02);
+    // As measured in `how_late_and_how_heavy`: the voice fits its own past best there.
+    assert!((6.0..14.0).contains(&late("tune 1 0")) && (6.0..14.0).contains(&late("pitch -3")), "{} {}", late("tune 1 0"), late("pitch -3"));
+    near(late("input 1\npitch 0\ninput 2\ngate -50"), late("pitch 0"), 0.1);
 }

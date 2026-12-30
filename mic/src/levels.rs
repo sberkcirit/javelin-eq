@@ -21,23 +21,27 @@ extern "system" {
     fn GetModuleFileNameW(module: *mut c_void, name: *mut u16, size: u32) -> u32;
 }
 
-pub const FILE: &str = "javelin-mic-levels.bin";
-/// As many effects as the window lets you add (MOST in ui/mic.js).
-pub const STAGES: usize = 16;
+/// Another name whenever `Shared` changes: an older plug-in may still have the old one open.
+pub const FILE: &str = "javelin-mic-levels-3.bin";
+/// As many effects as the window lets you add for one input (MOST in ui/mic.js).
+pub const LIST: usize = 16;
+pub const STAGES: usize = 2 * LIST;
 
 /// The highest samples since the window last looked, as bits of an f32. Those of numbers that are
 /// not negative sort like the numbers.
 #[repr(C)]
 struct Shared {
     beat: AtomicU32,
+    late: AtomicU32,
     ends: [AtomicU32; 2],
     stages: [[AtomicU32; 2]; STAGES],
 }
 const SIZE: usize = size_of::<Shared>();
 
-/// Before and after: all the effects, then each one.
+/// Before and after: all the effects, then each one. And how many ms the voice is late.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Tops {
+    pub late: f32,
     pub ends: [f32; 2],
     pub stages: [[f32; 2]; STAGES],
 }
@@ -99,13 +103,15 @@ impl Levels {
         };
         s.ends.iter().zip(tops.ends).for_each(|(to, x)| top(to, x));
         s.stages.iter().flatten().zip(tops.stages.iter().flatten()).for_each(|(to, x)| top(to, *x));
+        s.late.store(tops.late.to_bits(), Relaxed);
         s.beat.fetch_add(1, Relaxed);
     }
     /// What came in since the last time, and a number that moves while the plug-in runs.
     pub fn take(&self) -> (u32, Tops) {
         let s = self.shared();
         let get = |from: &AtomicU32| Some(f32::from_bits(from.swap(0, Relaxed))).filter(|x| x.is_finite()).unwrap_or(0.0);
-        let tops = Tops { ends: [get(&s.ends[0]), get(&s.ends[1])], stages: std::array::from_fn(|i| [get(&s.stages[i][0]), get(&s.stages[i][1])]) };
+        let late = Some(f32::from_bits(s.late.load(Relaxed))).filter(|x| x.is_finite()).unwrap_or(0.0);
+        let tops = Tops { late, ends: [get(&s.ends[0]), get(&s.ends[1])], stages: std::array::from_fn(|i| [get(&s.stages[i][0]), get(&s.stages[i][1])]) };
         (s.beat.load(Relaxed), tops)
     }
 }

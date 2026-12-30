@@ -1,16 +1,21 @@
 use crate::{
     dsp::*,
-    levels::Tops,
+    levels::{Tops, LIST},
     pitch::{Pitch, Tune},
 };
 
-/// The effects in the order they are listed, one a line: its name, then its numbers.
+/// The effects in the order they are listed, one a line: its name, then its numbers. `input` says
+/// what they run on; a second one starts another list, and the two voices are added together.
 pub struct Chain {
-    source: Source,
-    fx: Vec<Box<dyn Fx>>,
+    voices: Vec<Voice>,
     limiter: Limiter,
+    rate: f32,
     /// The highest samples since they were last taken.
     pub tops: Tops,
+}
+struct Voice {
+    source: Source,
+    fx: Vec<Box<dyn Fx>>,
 }
 enum Source {
     Left,
@@ -21,25 +26,39 @@ enum Source {
 impl Chain {
     pub fn new(settings: &str, rate: f32, stereo: bool) -> Self {
         let rate = if rate.is_finite() { rate.clamp(8000.0, 384000.0) } else { 48000.0 };
-        let mut source = if stereo { Source::Both } else { Source::Left };
-        let mut fx: Vec<Box<dyn Fx>> = vec![];
+        let mut voices = vec![Voice { source: if stereo { Source::Both } else { Source::Left }, fx: vec![] }];
+        let mut chosen = false;
         for line in settings.lines().take(64) {
             let mut words = line.split_whitespace();
             let name = words.next().unwrap_or("");
             let v: Vec<f32> = words.map(|w| w.parse().unwrap_or(f32::NAN)).collect();
             // Missing, broken or extreme numbers must not reach an effect.
             let n = |i: usize, low: f32, high: f32| v.get(i).copied().filter(|v| v.is_finite()).unwrap_or(low).clamp(low, high);
-            fx.push(match name {
+            let effect: Box<dyn Fx> = match name {
                 "input" => {
-                    source = match (stereo, v.first()) {
+                    let source = match (stereo, v.first()) {
                         (true, Some(2.0)) => Source::Right,
                         (true, Some(3.0)) => Source::Both,
                         _ => Source::Left,
                     };
+                    if !chosen {
+                        voices[0].source = source;
+                    } else if stereo && voices.len() < 2 {
+                        voices.push(Voice { source, fx: vec![] });
+                    } else {
+                        break; // there is no other input
+                    }
+                    chosen = true;
                     continue;
                 }
                 "gate" => Box::new(Gate::new(n(0, -80.0, 0.0), rate)),
-                "eq" => Box::new(Eq::new(n(0, 0.0, 400.0), n(1, -18.0, 18.0), n(2, -18.0, 18.0), n(3, -18.0, 18.0), rate)),
+                "eq" => {
+                    let whole = |b: &&[f32]| b.iter().all(|v| v.is_finite());
+                    let bands: Vec<_> = v.get(1..).unwrap_or(&[]).chunks_exact(4).take(8).filter(whole)
+                        .map(|b| [b[0], b[1].clamp(20.0, 20000.0), b[2].clamp(-18.0, 18.0), b[3].clamp(0.1, 10.0)])
+                        .collect();
+                    Box::new(Eq::new(n(0, 0.0, 400.0), &bands, rate))
+                }
                 "deess" => Box::new(DeEsser::new(n(0, 0.0, 1.0), rate)),
                 "comp" => Box::new(Compressor::new(n(0, -60.0, 0.0), n(1, 1.0, 20.0), n(2, 0.0, 24.0), rate)),
                 "warm" => Box::new(Saturator::new(n(0, 0.0, 1.0))),
@@ -50,29 +69,38 @@ impl Chain {
                 "delay" => Box::new(Delay::new(n(0, 20.0, 2000.0), n(1, 0.0, 0.92), n(2, 0.0, 1.0), rate)),
                 "reverb" => Box::new(Reverb::new(n(0, 0.0, 1.0), n(1, 0.0, 1.0), rate)),
                 _ => continue,
-            });
+            };
+            voices.last_mut().unwrap().fx.push(effect);
         }
-        Self { source, fx, limiter: Limiter::new(rate), tops: Tops::default() }
+        Self { voices, limiter: Limiter::new(rate), rate, tops: Tops::default() }
+    }
+    /// How long the voice takes through all of it just now, in ms. Of two voices the slower one.
+    pub fn late(&self) -> f32 {
+        let slowest = self.voices.iter().map(|v| v.fx.iter().map(|f| f.late()).sum::<f32>()).fold(0.0, f32::max);
+        (slowest + self.limiter.late()) * 1000.0 / self.rate
     }
     #[inline]
     pub fn run(&mut self, left: f32, right: f32) -> f32 {
-        let x = match self.source {
-            Source::Left => left,
-            Source::Right => right,
-            Source::Both => (left + right) / 2.0,
-        };
-        let x = if x.is_finite() { x.clamp(-8.0, 8.0) } else { 0.0 };
         let tops = &mut self.tops;
-        tops.ends[0] = tops.ends[0].max(x.abs());
-        let mut y = x;
-        for (i, f) in self.fx.iter_mut().enumerate() {
-            let before = y.abs();
-            y = f.run(y);
-            if let Some(t) = tops.stages.get_mut(i) {
-                *t = [t[0].max(before), t[1].max(y.abs())];
+        let mut sum = 0.0;
+        for (voice, stages) in self.voices.iter_mut().zip(tops.stages.chunks_mut(LIST)) {
+            let x = match voice.source {
+                Source::Left => left,
+                Source::Right => right,
+                Source::Both => (left + right) / 2.0,
+            };
+            let mut y = if x.is_finite() { x.clamp(-8.0, 8.0) } else { 0.0 };
+            tops.ends[0] = tops.ends[0].max(y.abs());
+            for (i, f) in voice.fx.iter_mut().enumerate() {
+                let before = y.abs();
+                y = f.run(y);
+                if let Some(t) = stages.get_mut(i) {
+                    *t = [t[0].max(before), t[1].max(y.abs())];
+                }
             }
+            sum += if y.is_finite() { y } else { 0.0 };
         }
-        let y = self.limiter.run(if y.is_finite() { y } else { 0.0 });
+        let y = self.limiter.run(sum);
         tops.ends[1] = tops.ends[1].max(y.abs());
         y
     }

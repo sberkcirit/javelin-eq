@@ -22,8 +22,8 @@
     <button id="phone" class="source"><h1 id="model"></h1></button>
     <button id="micName" class="source" hidden><h1></h1></button>
     <div id="pages" role="group" aria-label="Bölüm">
-      <button class="slot" data-page="phone" aria-pressed="true">Kulaklık</button>
-      <button class="slot" data-page="mic" aria-pressed="false">Mikrofon</button>
+      <button class="slot" data-page="phone" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="7" rx="2"/><rect x="16.5" y="14" width="4.5" height="7" rx="2"/></svg>Kulaklık</button>
+      <button class="slot" data-page="mic" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></svg>Mikrofon</button>
     </div>
     <button id="settings" class="quiet" aria-label="Ayarlar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5h7m4 0h2M1.5 11.5h2m4 0h7"/><circle cx="10.5" cy="4.5" r="2"/><circle cx="5.5" cy="11.5" r="2"/></svg></button>
   </div>
@@ -53,14 +53,15 @@
     <button id="power" class="power" role="switch" aria-label="EQ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><b id="powerText"></b></button>
   </div>
   <div id="micBody" class="body" hidden>
-    <section><div id="micProfiles" role="radiogroup" aria-label="Mikrofon profilleri"></div><div id="chain"><div id="effects" role="list"></div><div id="detail"></div></div></section>
+    <section><div id="micProfiles" role="radiogroup" aria-label="Mikrofon profilleri"></div><div id="chain"><div class="effects"><div id="sides" role="group" aria-label="Giriş" hidden><button class="slot">Giriş 1</button><button class="slot">Giriş 2</button></div><div id="effects" role="list"></div></div><div id="detail"></div></div></section>
     <aside>
       <div class="columns names"><span>In</span><span>Out</span></div>
       <div class="columns mix"><div id="micIn" class="meter"><i></i><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h11M10 8l4 4-4 4M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5"/></svg></div><div id="micOut" class="meter"><i></i><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 12h11M17 8l4 4-4 4M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5"/></svg></div></div>
     </aside>
     <footer>
-      <div class="field"><span>Mikrofon girişi</span><select id="micInput" aria-label="Mikrofon girişi"><option value="3">1 + 2</option><option value="1">1</option><option value="2">2</option></select></div>
+      <div class="field"><span>Mikrofon girişi</span><select id="micInput" aria-label="Mikrofon girişi"><option value="3">1 + 2</option><option value="1">1</option><option value="2">2</option><option value="4">1 ve 2 ayrı</option></select></div>
       <div class="field"><button id="listen" class="switch" role="switch" aria-checked="false" aria-label="Kendini dinle"></button><span>Kendini dinle</span><b id="listenText"></b></div>
+      <div class="field late"><span>Efektlerin gecikmesi</span><b id="lateText"></b></div>
     </footer>
     <button id="micPower" class="power" role="switch" aria-label="Mikrofon efektleri"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><b></b></button>
   </div>
@@ -111,6 +112,7 @@
   <div class="output"><button id="changeOutput">Ses çıkışını değiştir</button><small id="outputText" role="status"></small></div>
   <p id="outputError" role="alert"></p>
   <label class="check"><input type="checkbox" id="match"><span>Sesi eşitle<small>EQ açıkken de kapalıyken de ses aynı yükseklikte kalır.</small></span></label>
+  <div class="output buffer"><span>Dinleme tamponu<small>Mikrofon sayfasındaki Kendini dinle içindir. Küçük olursa sesin daha çabuk gelir. Çıtırtı duyarsan büyüt.</small></span><select id="buffer" aria-label="Dinleme tamponu"><option value="">Otomatik</option><option value="32">32</option><option value="64">64</option><option value="128">128</option><option value="256">256</option><option value="0">Değiştirme</option></select><small id="bufferText" role="status"></small></div>
   <h3>Program</h3>
   <label class="check"><input type="checkbox" id="autostart"><span>Windows ile başlat<small>Bilgisayar açılınca sessizce sağ alttaki simgelerin yanında bekler.</small></span></label>
   <p id="autostartError" role="alert"></p>
@@ -144,6 +146,13 @@
           <li>Mikrofon efektlerini profil olarak kaydedip aralarında geçiş yapabilirsin. Adını değiştirmek ya da silmek için profile sağ tıkla.</li>
           <li>Kendini dinle, ses kartının ASIO sürücüsünü kullanıyor. Sesin kulağına neredeyse anında geliyor.</li>
           <li>AKG’nin logosu güncellendi.</li>
+          <li>Kendini dinle’nin tamponu Ayarlar’dan seçilebiliyor.</li>
+          <li>Kendini dinle, Kulaklık sayfasına geçince de açık kalıyor.</li>
+          <li>Kulaklık ve Mikrofon arasındaki geçiş ikonlu bir düğme oldu. Neresine basarsan bas öbürüne geçer.</li>
+          <li>Mikrofona EQ 5 ve EQ 8 eklendi. Grafikte sol tık nokta ekler, sağ tık siler. Noktaları her yöne sürükleyebilir, fare tekerleğiyle Q’yu ayarlayabilirsin.</li>
+          <li>Mikrofon ekranının altında efektlerin eklediği gecikme yazıyor.</li>
+          <li>Giriş 1 ve 2’ye ayrı efektler verebilirsin: Mikrofon girişi’nden “1 ve 2 ayrı”yı seç.</li>
+          <li>Mikrofon profilleri kart oldu: altlarında hangi efektlerin açık olduğu yazıyor.</li>
         </ul>
       </article>
       <article>

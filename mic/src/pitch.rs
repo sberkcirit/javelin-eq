@@ -151,6 +151,9 @@ impl Pitch {
     }
 }
 impl Fx for Pitch {
+    fn late(&self) -> f32 {
+        self.shift.back
+    }
     fn run(&mut self, x: f32) -> f32 {
         self.find.run(x);
         self.shift.run(x, self.ratio, self.find.period)
@@ -195,6 +198,9 @@ impl Tune {
     }
 }
 impl Fx for Tune {
+    fn late(&self) -> f32 {
+        self.shift.back
+    }
     fn run(&mut self, x: f32) -> f32 {
         self.find.run(x);
         let now = (self.find.period, self.find.voiced);

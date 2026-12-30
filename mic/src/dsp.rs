@@ -4,6 +4,10 @@ use std::{arch::x86_64::*, f64::consts::PI};
 
 pub trait Fx: Send {
     fn run(&mut self, x: f32) -> f32;
+    /// How many samples ago what comes out now went in.
+    fn late(&self) -> f32 {
+        0.0
+    }
 }
 
 /// Very small numbers are slow to calculate with. This rounds them to zero until dropped.
@@ -152,20 +156,16 @@ impl Fx for Gate {
 
 pub struct Eq(Vec<Biquad>);
 impl Eq {
-    pub fn new(cut: f32, low: f32, mid: f32, high: f32, rate: f32) -> Self {
-        let mut bands = vec![];
-        if cut >= 20.0 {
-            bands.push(Biquad::new(Shape::LowCut, cut, 0.707, rate));
-        }
-        let mut band = |db: f32, b: Biquad| {
-            if db.abs() > 0.04 {
-                bands.push(b)
-            }
+    /// Bands of a shape (0 a peak, 1 a low shelf, 2 a high shelf), frequency, gain and Q.
+    pub fn new(cut: f32, bands: &[[f32; 4]], rate: f32) -> Self {
+        let shape = |kind: f32, db: f64| match kind as i32 {
+            1 => Shape::Low(db),
+            2 => Shape::High(db),
+            _ => Shape::Peak(db),
         };
-        band(low, Biquad::new(Shape::Low(low as f64), 180.0, 0.707, rate));
-        band(mid, Biquad::new(Shape::Peak(mid as f64), 1000.0, 0.6, rate));
-        band(high, Biquad::new(Shape::High(high as f64), 5000.0, 0.707, rate));
-        Self(bands)
+        let cut = (cut >= 20.0).then(|| Biquad::new(Shape::LowCut, cut, 0.707, rate));
+        let bands = bands.iter().filter(|b| b[2].abs() > 0.04).map(|[kind, hz, db, q]| Biquad::new(shape(*kind, *db as f64), *hz, *q as f64, rate));
+        Self(cut.into_iter().chain(bands).collect())
     }
 }
 impl Fx for Eq {
@@ -470,6 +470,9 @@ impl Limiter {
     }
 }
 impl Fx for Limiter {
+    fn late(&self) -> f32 {
+        self.line.len() as f32
+    }
     fn run(&mut self, x: f32) -> f32 {
         let n = self.line.len();
         let want = if x.abs() > CEILING { CEILING / x.abs() } else { 1.0 };

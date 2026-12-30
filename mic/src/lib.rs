@@ -112,7 +112,8 @@ unsafe extern "C" fn process(e: *mut Effect, input: *mut *mut f32, output: *mut 
             *o[0].add(k) = y;
             *o[1].add(k) = y;
         }
-        let tops = std::mem::take(&mut chain.tops);
+        let mut tops = std::mem::take(&mut chain.tops);
+        tops.late = chain.late();
         if let Some(levels) = &p.levels {
             levels.add(&tops);
         }

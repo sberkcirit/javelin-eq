@@ -14,7 +14,7 @@ test("every text in the page has an English version", () => {
   const same = ["Javelin EQ", "· Javelin EQ", "A", "B", "Safe", "Türkçe", "English", "Galatasaray", "EQ"];
   const texts = [...html.matchAll(/>([^<>]+)</g)].map((m) => m[1].trim()).filter(Boolean);
   const labels = [...html.matchAll(/(?:aria-label|placeholder)="([^"]+)"/g)].map((m) => m[1]).filter((s) => !s.startsWith("Preamp"));
-  assert.deepEqual(missing([...texts, ...labels]).filter((s) => !same.includes(s)), []);
+  assert.deepEqual(missing([...texts, ...labels]).filter((s) => !same.includes(s) && !/^\d+$/.test(s)), []);
 });
 
 test("every text in the code has an English version", () => {
