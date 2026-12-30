@@ -5,11 +5,10 @@ export const EN = {
   "Simge durumuna küçült": "Minimize", "Ekranı kapla": "Maximize", "Kapat": "Close",
   "Ayarlar": "Settings", "Profiller": "Profiles", "Ses seviyesi, dB": "Volume, dB",
   // headphone picker
-  "Kulaklığını seç": "Choose your headphones", "Marka ya da model yaz": "Type a brand or model", "Kulaklık ara": "Search headphones", "Markalar": "Brands", "Bilinen markalar": "Well-known brands", "Diğer markalar": "Other brands", "Tür": "Type", "Hepsi": "All", "Sonuç yok": "No results",
-  "Kulak içi": "In-ear", "Kulak üstü": "Over-ear", "Kulağa oturan": "On-ear", "Klasik kulakiçi": "Earbuds", "Kulaklık": "Headphones",
-  "Kulaklık listesi açılamadı.": "Could not open the headphone list.", "{n} kulaklık içinde ara.": "Search {n} headphones.",
-  "{n} sonuç var, ilk {m} tanesi görünüyor.": "{n} results, showing the first {m}.", "{n} sonuç": "{n} results", "1 sonuç": "1 result",
-  "{n} profil": "{n} profiles", "1 profil": "1 profile",
+  "Kulaklığını seç": "Choose your headphones", "Marka ya da model yaz": "Type a brand or model", "Kulaklık ara": "Search headphones", "Markalar": "Brands", "Standart": "Standard", "Tür": "Type", "Hepsi": "All", "Sonuç yok": "No results",
+  "Kulak içi": "In-ear", "Kulak üstü": "Over-ear", "Kulağa oturan": "On-ear", "Klasik kulakiçi": "Earbuds",
+  "Kulaklık listesi açılamadı.": "Could not open the headphone list.",
+  "İlk {n} kulaklık görünüyor. Aradığın yoksa adını yaz.": "Showing the first {n} headphones. If yours is missing, type its name.",
   // settings
   "Uygulamaya dön": "Back to the app", "Genel": "General", "Değişiklik geçmişi": "What’s new", "Hakkında": "About",
   "Dil": "Language", "Tema": "Theme",
@@ -40,6 +39,7 @@ export const EN = {
   "Kurulum başlatılamadı": "Could not start the installer",
   // profiles
   "Dry/Wet": "Dry/Wet",
+  "Kulaklık seçimi sadeleşti. Bir modelin sürümleri tek satırda toplanıyor.": "Choosing headphones is simpler. The versions of a model are gathered in one row.",
   "Galatasaray temasında grafikteki mavi çizgi kırmızı oldu.": "The blue line on the graph is red in the Galatasaray theme.",
   "Yeni sürüm çıkınca Güncelle düğmesi program açıkken de kendiliğinden beliriyor.": "The Update button now also shows up by itself while the app is open.",
   "Safe noktasının üstü, Safe Headroom açıkken de kırmızı görünüyor.": "The part above the Safe point is red with Safe Headroom on too.",

@@ -103,7 +103,6 @@ function remove(p) {
 }
 
 // --- choosing a headphone ---------------------------------------------------
-const KINDS = { in_ear: "Kulak içi", over_the_ear: "Kulak üstü", on_ear: "Kulağa oturan", earbuds: "Klasik kulakiçi" };
 let database;
 const loadDatabase = () => (database ??= fetch("opra.json").then((r) => r.json()).catch((e) => { database = null; throw e; }));
 let brand, kind = ""; // brand: null is none, undefined is that of the headphone in use
@@ -122,19 +121,19 @@ async function openPicker() {
   await drawPhones();
 }
 async function drawPhones() {
-  const list = $("phones"), info = $("phoneInfo");
+  const list = $("phones"), note = (text) => el("li", { className: "none", role: "status", textContent: text });
   let db;
-  try { db = await loadDatabase(); } catch { info.textContent = t("Kulaklık listesi açılamadı."); return; }
+  try { db = await loadDatabase(); } catch { list.replaceChildren(note(t("Kulaklık listesi açılamadı."))); return; }
   const q = $("phoneSearch").value.trim(), fits = (r) => !kind || r[3] === kind;
   if (brand === undefined) brand = db.find((r) => r[0] === st.phone.id)?.[1] ?? null;
-  const hits = q ? eq.search(db, q) : db, all = hits.filter(fits), found = brand ? all.filter((r) => r[1] === brand) : all;
+  const hits = q ? eq.search(db, q) : db;
   drawBrands(eq.brands(db, q, hits), !q);
-  const rows = brand ? found : q || kind ? found.slice(0, 60) : [st.phone.id, ...Object.keys(st.picks).reverse()].map((id) => db.find((r) => r[0] === id)).filter(Boolean);
-  info.textContent = !q && !brand && !kind ? t("{n} kulaklık içinde ara.", { n: fmt(db.length) })
-    : !found.length ? ""
-    : found.length > rows.length ? t("{n} sonuç var, ilk {m} tanesi görünüyor.", { n: fmt(found.length), m: rows.length })
-    : found.length === 1 ? t("1 sonuç") : t("{n} sonuç", { n: found.length });
-  list.replaceChildren(...rows.length ? rows.map(phoneRow) : [el("li", { className: "none", role: "status", textContent: t("Sonuç yok") })]);
+  // Without a brand, a search or a type: the headphones used before.
+  const found = brand || q || kind ? eq.versions(hits.filter((r) => fits(r) && (!brand || r[1] === brand)))
+    : [st.phone.id, ...Object.keys(st.picks).reverse()].map((id) => db.find((r) => r[0] === id)).filter(Boolean).map((r) => ({ name: r[2], rows: [r] }));
+  const shown = brand ? found : found.slice(0, 60);
+  list.replaceChildren(...shown.length ? shown.map(phoneRow) : [note(t("Sonuç yok"))]);
+  if (shown.length < found.length) list.append(note(t("İlk {n} kulaklık görünüyor. Aradığın yoksa adını yaz.", { n: shown.length })));
   list.parentElement.scrollTop = 0;
   if (!q) list.querySelector("[aria-current=true]")?.scrollIntoView({ block: "center" });
 }
@@ -152,9 +151,7 @@ function drawBrands(names, grouped) {
     const logos = !grouped && names.some((name) => LOGOS[name]); // in a search every row keeps the place of a logo
     list.replaceChildren(...names.map((name) => el("li", {}, el("button", { onclick: () => { brand = brand === name ? null : name; drawPhones(); } }, ...logos || (grouped && LOGOS[name]) ? [logo(name)] : [], name))));
     if (grouped) {
-      const title = (text) => el("li", { className: "title", textContent: t(text) });
-      list.prepend(title("Bilinen markalar"));
-      list.querySelectorAll("button")[names.findIndex((b) => !eq.KNOWN.includes(b))]?.parentElement.before(title("Diğer markalar"));
+      list.querySelectorAll("button")[names.findIndex((b) => !eq.KNOWN.includes(b))]?.parentElement.classList.add("others");
     }
     list.scrollTop = 0;
     // Starts at the chosen brand. For a well-known one it only goes as far as needed, so the others stay in view.
@@ -165,14 +162,32 @@ function drawBrands(names, grouped) {
   const buttons = [...list.querySelectorAll("button")], at = Math.max(names.indexOf(brand), 0);
   buttons.forEach((b, i) => { b.setAttribute("aria-current", names[i] === brand); b.tabIndex = i === at ? 0 : -1; });
 }
-function phoneRow(r) {
-  const here = r[0] === st.phone.id, count = r[4].length + (r[0] === eq.HD600) + st.custom.filter((c) => c.phone === r[0]).length;
-  return el("li", {
-    select: () => { if (!here) choose(r); },
-    copy: () => { const s = here ? st : eq.usePhone(st, eq.toPhone(r)); return asText(s.phone, eq.find(s, s.a)); },
-  }, el("button", { className: "pick", onclick: () => choose(r), "aria-current": here },
-    el("span", {}, el("b", { textContent: r[2] }), el("small", { textContent: `${r[1]} · ${t(KINDS[r[3]] ?? "Kulaklık")}` })),
-    el("small", { className: "count", textContent: count === 1 ? t("1 profil") : t("{n} profil", { n: count }) })));
+// One row per model. A model with several versions opens them under it, any other is picked at once.
+function phoneRow({ name, rows }) {
+  const own = rows.find((r) => r[0] === st.phone.id), r = own ?? rows[0], many = rows.length > 1;
+  const item = (r, text, part, onclick) => el("li", {
+    pick: () => choose(r),
+    select: () => { if (r[0] !== st.phone.id) choose(r); },
+    copy: () => { const s = r[0] === st.phone.id ? st : eq.usePhone(st, eq.toPhone(r)); return asText(s.phone, eq.find(s, s.a)); },
+  }, el("button", { className: "pick" + part, onclick, "aria-current": r === own }, el("span", { textContent: text })));
+  if (!many) return withBrand(item(r, name, "", () => choose(r)), r);
+  const li = item(r, name, " many", () => {
+    if (button.getAttribute("aria-expanded") === "true") { while (li.nextElementSibling?.classList.contains("variant")) li.nextElementSibling.remove(); }
+    else li.after(...rows.map((v, i) => {
+      const twins = rows.slice(0, i).filter((o) => o[2] === v[2]).length; // the database has a few twice
+      const one = item(v, (eq.versionName(v[2]) || t("Standart")) + (twins ? ` ${twins + 1}` : ""), "", () => choose(v));
+      one.className = "variant";
+      return one;
+    }));
+    button.setAttribute("aria-expanded", button.getAttribute("aria-expanded") !== "true");
+  }), button = li.firstChild;
+  button.setAttribute("aria-expanded", false);
+  return withBrand(li, r);
+}
+// The brand is only named where the list mixes brands.
+function withBrand(li, r) {
+  if (!brand) li.firstChild.firstChild.after(el("small", { textContent: r[1] }));
+  return li;
 }
 // Picks a headphone, with the profile last used on it or the recommended one.
 function choose(row) {
@@ -533,7 +548,7 @@ for (const page of ["opra", "source"]) $(page).onclick = () => invoke("open_page
 $("phoneDialog").onkeydown = (e) => {
   const list = $("brands").contains(document.activeElement) ? $("brands") : $("phones");
   const all = [...list.querySelectorAll("button")], i = all.indexOf(document.activeElement);
-  if (e.key === "Enter" && e.target === $("phoneSearch")) { e.preventDefault(); if (e.target.value.trim()) all[0]?.click(); }
+  if (e.key === "Enter" && e.target === $("phoneSearch")) { e.preventDefault(); if (e.target.value.trim()) all[0]?.parentElement.pick(); }
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
   e.preventDefault();
   (e.key === "ArrowDown" ? all[Math.min(i + 1, all.length - 1)] : all[i - 1] ?? $("phoneSearch"))?.focus();

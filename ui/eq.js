@@ -178,6 +178,18 @@ export function search(db, query) {
   return index.get(db).filter((e) => words.every((w) => e.all.includes(w)))
     .sort((x, y) => score(x) - score(y) || x.all.length - y.all.length).map((e) => e.row);
 }
+// Headphones listed once per model: "HD 650", "HD 650 (2020)" and "HD 650 (balanced)" are versions of one.
+const model = (name) => name.replace(/\s*[([].*$/, "").trim() || name;
+export const versionName = (name) => name.slice(model(name).length).trim().replace(/^\(([^()]*)\)$/, "$1");
+export function versions(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const key = row[1] + "\n" + model(row[2]);
+    groups.has(key) ? groups.get(key).push(row) : groups.set(key, [row]);
+  }
+  return [...groups.values()].map((g) => g.length === 1 ? { name: g[0][2], rows: g }
+    : { name: model(g[0][2]), rows: g.sort((x, y) => !!versionName(x[2]) - !!versionName(y[2])) });
+}
 // The brands most people know.
 export const KNOWN = ["AKG", "Apple", "Audio-Technica", "Beats", "Beyerdynamic", "Bose", "HyperX", "JBL", "Logitech", "Marshall", "Razer", "Samsung", "Sennheiser", "Shure", "Sony", "SteelSeries"];
 // The brands to list for a search: those named like it, else those of the headphones it found. Without one: all, the known ones first.

@@ -189,6 +189,15 @@ test("dry/wet scales the profile and its safe point", () => {
   assert.deepEqual([0, 0.5].map((w) => eq.mix(lp, w).bands.length), [0, 1]);
 });
 
+test("versions of a model share one row and none gets lost", () => {
+  const row = (brand, name) => [brand + name, brand, name];
+  const list = eq.versions([row("S", "HD 650 (2020)"), row("S", "HD 650"), row("S", "HD 600 (2020)"), row("K", "HD 650"), row("S", "(X)")]);
+  assert.deepEqual(list.map((g) => [g.name, ...g.rows.map((r) => eq.versionName(r[2]))]), [["HD 650", "", "2020"], ["HD 600 (2020)", "2020"], ["HD 650", ""], ["(X)", ""]]);
+  const db = JSON.parse(readFileSync(new URL("../ui/opra.json", import.meta.url), "utf8")), all = eq.versions(db);
+  assert.equal(new Set(all.flatMap((g) => g.rows.map((r) => r[0]))).size, db.length);
+  assert.deepEqual(all.filter((g) => new Set(g.rows.map((r) => eq.versionName(r[2]))).size < g.rows.length).map((g) => g.name), ["NTH-100", "NTH-100M"]); // twice in the database
+});
+
 test("the brands follow the search", () => {
   const db = [["a", "Sony", "WH-1"], ["b", "Sennheiser", "HD 650"], ["c", "AKG", "K 650"], ["d", "Sony", "MDR"], ["e", "Daiso", "X"]];
   const list = (q) => eq.brands(db, q, eq.search(db, q));
