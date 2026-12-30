@@ -1,0 +1,117 @@
+//! How loud the voice is at each effect, shared between the plug-in inside the Windows audio engine
+//! and the app's window. Both map the same small file; the plug-in only writes to memory.
+
+use std::{
+    ffi::c_void,
+    fs::{File, OpenOptions},
+    io,
+    os::windows::io::AsRawHandle,
+    path::{Path, PathBuf},
+    ptr::null,
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+};
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateFileMappingW(file: *mut c_void, security: *const c_void, protect: u32, high: u32, low: u32, name: *const u16) -> *mut c_void;
+    fn MapViewOfFile(map: *mut c_void, access: u32, high: u32, low: u32, size: usize) -> *mut c_void;
+    fn UnmapViewOfFile(at: *const c_void) -> i32;
+    fn CloseHandle(handle: *mut c_void) -> i32;
+    fn GetModuleHandleExW(flags: u32, at: *const c_void, module: *mut *mut c_void) -> i32;
+    fn GetModuleFileNameW(module: *mut c_void, name: *mut u16, size: u32) -> u32;
+}
+
+pub const FILE: &str = "javelin-mic-levels.bin";
+/// As many effects as the window lets you add (MOST in ui/mic.js).
+pub const STAGES: usize = 16;
+
+/// The highest samples since the window last looked, as bits of an f32. Those of numbers that are
+/// not negative sort like the numbers.
+#[repr(C)]
+struct Shared {
+    beat: AtomicU32,
+    ends: [AtomicU32; 2],
+    stages: [[AtomicU32; 2]; STAGES],
+}
+const SIZE: usize = size_of::<Shared>();
+
+/// Before and after: all the effects, then each one.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Tops {
+    pub ends: [f32; 2],
+    pub stages: [[f32; 2]; STAGES],
+}
+
+pub struct Levels(*const Shared);
+// SAFETY: it only holds atomics, and the memory stays mapped as long as this lives.
+unsafe impl Send for Levels {}
+
+impl Levels {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        let file = OpenOptions::new().read(true).write(true).open(path)?;
+        if file.metadata()?.len() != SIZE as u64 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        // SAFETY: the file is as long as what is mapped; the mapping outlives its handles.
+        unsafe {
+            let map = CreateFileMappingW(file.as_raw_handle(), null(), 4, 0, SIZE as u32, null());
+            if map.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let at = MapViewOfFile(map, 6, 0, 0, SIZE);
+            let error = io::Error::last_os_error();
+            CloseHandle(map);
+            if at.is_null() { Err(error) } else { Ok(Self(at as *const Shared)) }
+        }
+    }
+    /// The app makes the file; the plug-in finds it there.
+    pub fn create(path: &Path) -> io::Result<Self> {
+        if std::fs::metadata(path).map(|m| m.len()).ok() != Some(SIZE as u64) {
+            File::create(path)?.set_len(SIZE as u64)?;
+        }
+        Self::open(path)
+    }
+    /// The file next to the DLL this code is in.
+    pub fn beside_this_dll() -> Option<Self> {
+        let mut name = [0u16; 1024];
+        // SAFETY: asks for the module that holds this static, without keeping it loaded.
+        let len = unsafe {
+            let mut module = std::ptr::null_mut();
+            if GetModuleHandleExW(4 | 2, FILE.as_ptr() as *const c_void, &mut module) == 0 {
+                return None;
+            }
+            GetModuleFileNameW(module, name.as_mut_ptr(), 1024) as usize
+        };
+        let dll = PathBuf::from(String::from_utf16(name.get(..len)?).ok()?);
+        Self::open(&dll.with_file_name(FILE)).ok()
+    }
+    fn shared(&self) -> &Shared {
+        // SAFETY: mapped until drop, zeroed or written by this same code, and all of it is atomic.
+        unsafe { &*self.0 }
+    }
+    /// Never waits, so it can be called where the sound is made.
+    pub fn add(&self, tops: &Tops) {
+        let s = self.shared();
+        let top = |to: &AtomicU32, x: f32| {
+            if x.is_finite() {
+                to.fetch_max(x.max(0.0).to_bits(), Relaxed);
+            }
+        };
+        s.ends.iter().zip(tops.ends).for_each(|(to, x)| top(to, x));
+        s.stages.iter().flatten().zip(tops.stages.iter().flatten()).for_each(|(to, x)| top(to, *x));
+        s.beat.fetch_add(1, Relaxed);
+    }
+    /// What came in since the last time, and a number that moves while the plug-in runs.
+    pub fn take(&self) -> (u32, Tops) {
+        let s = self.shared();
+        let get = |from: &AtomicU32| Some(f32::from_bits(from.swap(0, Relaxed))).filter(|x| x.is_finite()).unwrap_or(0.0);
+        let tops = Tops { ends: [get(&s.ends[0]), get(&s.ends[1])], stages: std::array::from_fn(|i| [get(&s.stages[i][0]), get(&s.stages[i][1])]) };
+        (s.beat.load(Relaxed), tops)
+    }
+}
+impl Drop for Levels {
+    fn drop(&mut self) {
+        // SAFETY: mapped in `open`.
+        unsafe { UnmapViewOfFile(self.0 as *const c_void) };
+    }
+}

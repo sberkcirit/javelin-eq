@@ -18,6 +18,7 @@ const MARKER: &str = "# HD600-EQ";
 const STATE_FILE: &str = "hd600-eq.json";
 const APP_KEY: &str = r"SOFTWARE\EqualizerAPO";
 const RENDER_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render";
+const CAPTURE_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture";
 const APO_GUIDS: [&str; 2] = [
     "{EACD2258-FCAC-4FF4-B36D-419E924A6D79}",
     "{EC1CC9CE-FAED-4822-828A-82A81A6F018F}",
@@ -39,7 +40,7 @@ fn app_value(name: &str) -> Result<PathBuf, String> {
         .map_err(|_| "Equalizer APO bulunamadı.".into())
 }
 
-fn config_dir() -> Result<PathBuf, String> {
+pub fn config_dir() -> Result<PathBuf, String> {
     if let Ok(dir) = std::env::var("HD600_EQ_CONFIG_DIR") {
         return Ok(dir.into());
     }
@@ -98,7 +99,7 @@ fn save(dir: &Path, config: &str, state: &serde_json::Value) -> io::Result<()> {
     Ok(())
 }
 
-/// Whether Equalizer APO is registered on an output, given its registry key.
+/// Whether Equalizer APO is registered on an output or a microphone, given its registry key.
 fn registered(device: &RegKey) -> bool {
     const FX: &str = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}";
     device.open_subkey_with_flags("FxProperties", KEY_READ | KEY_WOW64_64KEY).is_ok_and(|fx| {
@@ -111,29 +112,62 @@ fn registered(device: &RegKey) -> bool {
 
 /// The same for an output's Windows id, which ends in the name of that key.
 pub fn has_eq(id: &str) -> bool {
-    let key = format!(r"{RENDER_KEY}\{}", id.rsplit('.').next().unwrap_or(id));
+    runs_on(RENDER_KEY, id)
+}
+/// And for a microphone's.
+pub fn has_effects(id: &str) -> bool {
+    runs_on(CAPTURE_KEY, id)
+}
+fn runs_on(root: &str, id: &str) -> bool {
+    let key = format!(r"{root}\{}", id.rsplit('.').next().unwrap_or(id));
     RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(key, KEY_READ | KEY_WOW64_64KEY).is_ok_and(|d| registered(&d))
 }
 
+/// Connected outputs on which Equalizer APO is registered, by the name of the device.
 #[tauri::command]
 pub fn outputs() -> Vec<String> {
-    const DEVICE_NAME: &str = "{b3f8fa53-0004-438e-9003-51a46e139bfc},6";
+    names(RENDER_KEY, "{b3f8fa53-0004-438e-9003-51a46e139bfc},6")
+}
+
+/// The same for microphones, by the name of the socket: one device can have several.
+#[tauri::command]
+pub fn mics() -> Vec<String> {
+    names(CAPTURE_KEY, "{a45c254e-df1c-4efd-8020-67d146a850e0},2")
+}
+
+/// What a device is called and what its socket is called, from its Windows id.
+pub fn device_names(capture: bool, id: &str) -> Option<(String, String)> {
+    let key = format!(r"{}\{}\Properties", if capture { CAPTURE_KEY } else { RENDER_KEY }, id.rsplit('.').next()?);
+    let key = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(key, KEY_READ | KEY_WOW64_64KEY).ok()?;
+    Some((key.get_value("{b3f8fa53-0004-438e-9003-51a46e139bfc},6").ok()?, key.get_value("{a45c254e-df1c-4efd-8020-67d146a850e0},2").ok()?))
+}
+
+/// The ASIO drivers on this computer: name and class id.
+pub fn asio_drivers() -> Vec<(String, String)> {
     let flags = KEY_READ | KEY_WOW64_64KEY;
-    let Ok(render) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(RENDER_KEY, flags) else {
+    let Ok(key) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(r"SOFTWARE\ASIO", flags) else {
         return vec![];
     };
-    render
+    key.enum_keys().flatten().filter_map(|name| Some((name.clone(), key.open_subkey_with_flags(&name, flags).ok()?.get_value("CLSID").ok()?))).collect()
+}
+
+fn names(root: &str, name: &str) -> Vec<String> {
+    let flags = KEY_READ | KEY_WOW64_64KEY;
+    let Ok(devices) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(root, flags) else {
+        return vec![];
+    };
+    devices
         .enum_keys()
         .flatten()
         .filter_map(|id| {
-            let device = render.open_subkey_with_flags(&id, flags).ok()?;
+            let device = devices.open_subkey_with_flags(&id, flags).ok()?;
             if device.get_value::<u32, _>("DeviceState").ok()? != 1 {
                 return None;
             }
             if !registered(&device) {
                 return None;
             }
-            device.open_subkey_with_flags("Properties", flags).ok()?.get_value(DEVICE_NAME).ok()
+            device.open_subkey_with_flags("Properties", flags).ok()?.get_value(name).ok()
         })
         .collect()
 }

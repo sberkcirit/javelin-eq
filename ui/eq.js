@@ -1,4 +1,6 @@
 // EQ maths and Equalizer APO text. No DOM here, so node can test it.
+import { render as micLines } from "./mic.js";
+
 export const FS = 48000; // the Focusrite output runs at 48 kHz
 export const TYPES = { PK: "Tepe", LSC: "Alt raf", HSC: "Üst raf", LP: "Alçak geçiren" };
 export const LIMITS = { fc: [5, 20000], gain: [-24, 24], q: [0.1, 20], preamp: [-30, 0] };
@@ -122,9 +124,12 @@ function write(comments, profile, preamp) {
   return lines.join("\r\n") + "\r\n";
 }
 // The first line is how store.rs recognises its own file, so it keeps the app's first name.
-export function render(st) {
-  const { profile, preamp } = output(st);
-  return write(["HD600-EQ", "Bu dosyayi Javelin EQ yazar, elle degistirme"], profile, preamp);
+export function render(st, plugin) {
+  const { profile, preamp } = output(st), head = ["HD600-EQ", "Bu dosyayi Javelin EQ yazar, elle degistirme"];
+  if (!st.mic) return write(head, profile, preamp);
+  // Without this the headphone's EQ would also run on a microphone.
+  const mic = ['If: stage == "capture"', ...micLines(st.mic, plugin), "Else:"].map((l) => l + "\r\n").join("");
+  return write(head, { bands: [] }, 0).replace(/Preamp.*\r\n$/, "") + mic + write([], profile, preamp) + "EndIf:\r\n";
 }
 // One profile as text, for the clipboard. "Metinden al" reads it back.
 export const text = (phone, p) => write([[phoneTitle(phone), p.name, p.source].filter(Boolean).join(" - ")], p, p.builtin ? ceiling(p) : p.preamp);

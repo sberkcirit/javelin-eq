@@ -1,0 +1,18 @@
+# The microphone effects, as the plug-in that Equalizer APO loads. ../build.rs builds it into the app.
+[package]
+name = "javelin-mic"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+# A panic must not take the Windows audio engine down with it, so it stays catchable.
+panic = "unwind"
+
+[workspace]

@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod asio;
 mod autostart;
 mod meter;
+mod mic;
 mod store;
 mod update;
 
@@ -61,9 +63,11 @@ fn open_window(app: &AppHandle) {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
-        .invoke_handler(tauri::generate_handler![store::load, store::apply, store::outputs, store::choose_outputs, open_page, tray_menu, autostart::autostart, meter::meter, update::update_check, update::update_install])
+        .invoke_handler(tauri::generate_handler![store::load, store::apply, store::outputs, store::mics, store::choose_outputs, mic::mic_plugin, mic::mic_listen, mic::mic_update, mic::mic_levels, open_page, tray_menu, autostart::autostart, meter::meter, update::update_check, update::update_install])
         .manage(update::Updater::default())
         .manage(meter::Meter::default())
+        .manage(mic::Listening::default())
+        .manage(mic::Watching::default())
         .setup(|app| {
             let names = if store::english() { ["Open", "Quit"] } else { ["Aç", "Çık"] };
             let open = MenuItem::with_id(app, "open", names[0], true, None::<&str>)?;
@@ -92,7 +96,13 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Javelin EQ could not start")
-        .run(|_, event| {
+        .run(|app, event| {
+            if let RunEvent::WindowEvent { event: tauri::WindowEvent::Destroyed, .. } = event {
+                app.state::<mic::Listening>().stop(); // there would be no button left to stop it with
+            }
+            if let RunEvent::Exit = event {
+                app.state::<mic::Listening>().finish(); // a driver must not be left running
+            }
             // No code means the last window closed: stay in the tray.
             if let RunEvent::ExitRequested { code: None, api, .. } = event {
                 api.prevent_exit();

@@ -1699,8 +1699,9 @@ dependencies = [
 
 [[package]]
 name = "javelin-eq"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
+ "javelin-mic",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -1711,6 +1712,10 @@ dependencies = [
  "windows",
  "winreg 0.55.0",
 ]
+
+[[package]]
+name = "javelin-mic"
+version = "0.1.0"
 
 [[package]]
 name = "jni"

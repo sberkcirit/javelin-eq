@@ -19,7 +19,12 @@
 </header>
 <main>
   <div class="main-header">
-    <button id="phone"><h1 id="model"></h1></button>
+    <button id="phone" class="source"><h1 id="model"></h1></button>
+    <button id="micName" class="source" hidden><h1></h1></button>
+    <div id="pages" role="group" aria-label="Bölüm">
+      <button class="slot" data-page="phone" aria-pressed="true">Kulaklık</button>
+      <button class="slot" data-page="mic" aria-pressed="false">Mikrofon</button>
+    </div>
     <button id="settings" class="quiet" aria-label="Ayarlar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5h7m4 0h2M1.5 11.5h2m4 0h7"/><circle cx="10.5" cy="4.5" r="2"/><circle cx="5.5" cy="11.5" r="2"/></svg></button>
   </div>
   <div id="notice" role="alert" hidden><span></span><button class="primary" hidden></button></div>
@@ -42,10 +47,22 @@
       </div>
     </aside>
     <footer>
-      <div id="headroomBox"><button id="headroom" role="switch" aria-label="Safe Headroom"></button><span>Safe Headroom</span><b id="headroomText"></b></div>
-      <div id="wetBox"><span>Dry/Wet</span><b id="wetText"></b><input id="wet" type="range" min="0" max="100" step="1" aria-label="Dry/Wet"></div>
+      <div id="headroomBox"><button id="headroom" class="switch" role="switch" aria-label="Safe Headroom"></button><span>Safe Headroom</span><b id="headroomText"></b></div>
+      <div id="wetBox"><span>Dry/Wet</span><b id="wetText"></b><input id="wet" class="slider" type="range" min="0" max="100" step="1" aria-label="Dry/Wet"></div>
     </footer>
-    <button id="power" role="switch" aria-label="EQ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><b id="powerText"></b></button>
+    <button id="power" class="power" role="switch" aria-label="EQ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><b id="powerText"></b></button>
+  </div>
+  <div id="micBody" class="body" hidden>
+    <section><div id="micProfiles" role="radiogroup" aria-label="Mikrofon profilleri"></div><div id="chain"><div id="effects" role="list"></div><div id="detail"></div></div></section>
+    <aside>
+      <div class="columns names"><span>In</span><span>Out</span></div>
+      <div class="columns mix"><div id="micIn" class="meter"><i></i><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h11M10 8l4 4-4 4M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5"/></svg></div><div id="micOut" class="meter"><i></i><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 12h11M17 8l4 4-4 4M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5"/></svg></div></div>
+    </aside>
+    <footer>
+      <div class="field"><span>Mikrofon girişi</span><select id="micInput" aria-label="Mikrofon girişi"><option value="3">1 + 2</option><option value="1">1</option><option value="2">2</option></select></div>
+      <div class="field"><button id="listen" class="switch" role="switch" aria-checked="false" aria-label="Kendini dinle"></button><span>Kendini dinle</span><b id="listenText"></b></div>
+    </footer>
+    <button id="micPower" class="power" role="switch" aria-label="Mikrofon efektleri"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><b></b></button>
   </div>
 </main>
 <dialog id="phoneDialog" class="page" aria-labelledby="phoneTitle">
@@ -117,6 +134,18 @@
       <h2>Değişiklik geçmişi</h2>
       <div class="version"><p><span id="version"></span><small id="updateText" role="status"></small></p><button id="updateCheck">Güncellemeleri denetle</button><button id="updateNow" class="primary" hidden>Güncelle ve yeniden başlat</button></div>
       <p class="hint">Eklenen özellikleri ve yapılan düzeltmeleri tarih sırasıyla gör.</p>
+      <article>
+        <h4><time datetime="2026-12-31">31 Aralık 2026</time> · Mikrofon</h4>
+        <ul>
+          <li>Mikrofon bölümü eklendi: gate, EQ, compressor, delay, reverb, autotune ve daha fazlası. Üstteki Mikrofon düğmesinden açılıyor.</li>
+          <li>Mikrofon ekranında solda efektler, sağda seçtiğin efektin ayarı var. EQ’yu grafikten sürüklüyorsun, gate ve compressor’da sesini canlı görüyorsun.</li>
+          <li>Aynı efekti birden fazla ekleyebilir, efektleri tutup sürükleyerek sıralayabilirsin.</li>
+          <li>Efektlere kendi adını verebilirsin: adına çift tıkla. Yanında ne efekti olduğu yazar.</li>
+          <li>Mikrofon efektlerini profil olarak kaydedip aralarında geçiş yapabilirsin. Adını değiştirmek ya da silmek için profile sağ tıkla.</li>
+          <li>Kendini dinle, ses kartının ASIO sürücüsünü kullanıyor. Sesin kulağına neredeyse anında geliyor.</li>
+          <li>AKG’nin logosu güncellendi.</li>
+        </ul>
+      </article>
       <article>
         <h4><time datetime="2026-12-29">29 Aralık 2026</time> · Javelin EQ</h4>
         <ul>
@@ -208,6 +237,8 @@
     <div class="row"><button class="quiet" value="cancel" formnovalidate>Vazgeç</button><button id="importOk" class="primary" value="ok">Profili ekle</button></div>
   </form>
 </dialog>
+<div id="effectMenu" class="menu" popover></div>
+<div id="profileMenu" class="menu" popover><button>Adını değiştir</button><button>Kopyasını oluştur</button><button class="danger">Sil</button></div>
 <div id="createMenu" class="menu" popover>
   <button id="createEmpty">Boş profil</button>
   <button id="createText">Metinden al</button>
