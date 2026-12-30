@@ -430,7 +430,7 @@ function drawGraph() {
   geo = { W, H, m, lo, hi, x, y, freqs, every, lines,
     f: (px) => 20 * 1000 ** ((px - m.l) / (W - m.l - m.r)), g: (py) => hi - ((py - m.t) / (H - m.t - m.b)) * (hi - lo) };
   const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${eq.phoneTitle(st.phone)}, ${profileName(current())}. ${lines.map((l) => l.name).join(", ")}` });
-  const gs = 5, labels = [];
+  const gs = y(0) - y(5) < 24 ? 10 : 5, labels = []; // fewer lines where they would crowd
   for (let g = Math.ceil(lo / gs) * gs; g <= hi; g += gs) {
     s.append(svg("line", { x1: m.l, x2: W - m.r, y1: y(g), y2: y(g), class: g ? "grid" : "grid zero" }));
     if (y(g) > 22) labels.push(svg("text", { class: "db", x: 24, y: y(g) - 6 }, (g > 0 ? "+" : "") + g));

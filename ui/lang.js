@@ -39,6 +39,8 @@ export const EN = {
   "Kurulum başlatılamadı": "Could not start the installer",
   // profiles
   "Dry/Wet": "Dry/Wet",
+  "Grafiğin altındaki çizgi adları kendi satırında duruyor.": "The names of the lines under the graph have a row of their own.",
+  "Küçük pencerede grafikteki sayılar sıkışmıyor.": "The numbers on the graph no longer crowd in a small window.",
   "Dry/Wet artık ses seviyesini değiştirmiyor.": "Dry/Wet no longer changes the volume.",
   "Kulaklık seçimi sadeleşti. Bir modelin sürümleri tek satırda toplanıyor.": "Choosing headphones is simpler. The versions of a model are gathered in one row.",
   "Galatasaray temasında grafikteki mavi çizgi kırmızı oldu.": "The blue line on the graph is red in the Galatasaray theme.",
