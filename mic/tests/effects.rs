@@ -286,7 +286,7 @@ fn the_ready_made_voices_work() {
     for s in [
         "gate -52\neq 0 3 80 0 0.71 0 300 -2 1 2 8000 2 0.71\ndeess 0.4\ncomp -26 3 5",
         "gate -50\neq 0 3 70 0 0.71 1 120 4 0.71 0 350 -3 1 0 4000 3 1 2 10000 2 0.71\ndeess 0.5\ncomp -30 4 7\nwarm 0.25",
-        "gate -60\neq 0 3 90 0 0.71 0 300 -2.5 1 0 3500 2 1 2 10000 3 0.71\ndeess 0.45\ncomp -26 3 5\nwarm 0.15\ndelay 320 0.2 0.1\nreverb 0.6 0.22",
+        "gate -60\neq 0 3 90 0 0.71 0 300 -2.5 1 0 3500 2 1 2 10000 4.5 0.71\ndeess 0.3\ncomp -26 3 9\nwarm 0.15\ndelay 320 0.2 0.1\nreverb 0.6 0.16",
         "gate -50\neq 0 3 400 0 0.71 3 400 0 0.71 0 1600 5 1 4 3200 0 0.71 4 3200 0 0.71\ncomp -32 8 8\nwarm 0.7",
         "gate -50\neq 0 3 100 0 0.71\ncomp -28 4 6\nrobot 110 0.9\nchorus 0.25",
         "gate -50\npitch -4\neq 0 3 60 0 0.71 1 150 3 0.71\ncomp -26 3 5",

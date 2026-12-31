@@ -193,7 +193,7 @@ export function saveAs(mic, name) {
 export const PRESETS = [
   { name: "Temiz", note: "Gürültüyü kısar, sesi dengeler", fx: [["gate", -52], ["eq", 0, 3, 80, 0, 0.71, 0, 300, -2, 1, 2, 8000, 2, 0.71], ["deess", 40], ["comp", -26, 3, 5]] },
   { name: "Yayıncı", note: "Dolgun ve parlak", fx: [["gate", -50], ["eq5", 0, 3, 70, 0, 0.71, 1, 120, 4, 0.71, 0, 350, -3, 1, 0, 4000, 3, 1, 2, 10000, 2, 0.71], ["deess", 50], ["comp", -30, 4, 7], ["warm", 25]] },
-  { name: "Vokal performans", note: "Şarkı için parlak ve yankılı", fx: [["gate", -60], ["eq5", 0, 3, 90, 0, 0.71, 0, 300, -2.5, 1, 0, 3500, 2, 1, 2, 10000, 3, 0.71], ["deess", 45], ["comp", -26, 3, 5], ["warm", 15], ["delay", 320, 20, 10], ["reverb", 60, 22]] },
+  { name: "Vokal performans", note: "Şarkı için parlak ve yankılı", fx: [["gate", -60], ["eq5", 0, 3, 90, 0, 0.71, 0, 300, -2.5, 1, 0, 3500, 2, 1, 2, 10000, 4.5, 0.71], ["deess", 30], ["comp", -26, 3, 9], ["warm", 15], ["delay", 320, 20, 10], ["reverb", 60, 16]] },
   { name: "Radyo", note: "Eski radyo gibi", fx: [["gate", -50], ["eq5", 0, 3, 400, 0, 0.71, 3, 400, 0, 0.71, 0, 1600, 5, 1, 4, 3200, 0, 0.71, 4, 3200, 0, 0.71], ["comp", -32, 8, 8], ["warm", 70]] },
   { name: "Robot", note: "Metalik, tek nota", fx: [["gate", -50], ["eq", 0, 3, 100, 0, 0.71], ["comp", -28, 4, 6], ["robot", 110, 90], ["chorus", 25]] },
   { name: "Kalın ses", note: "Sesini kalınlaştırır", fx: [["gate", -50], ["pitch", -4], ["eq", 0, 3, 60, 0, 0.71, 1, 150, 3, 0.71], ["comp", -26, 3, 5]] },

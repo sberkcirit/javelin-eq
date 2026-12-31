@@ -119,7 +119,7 @@ export const EN = {
   "Açık · ASIO, {x} ms": "On · ASIO, {x} ms",
   "Kendini dinle, ses kartının ASIO sürücüsünü kullanıyor. Sesin kulağına neredeyse anında geliyor.": "Listen to yourself uses the sound card’s ASIO driver, so you hear your voice almost instantly.",
   "AKG’nin logosu güncellendi.": "Updated the AKG logo.",
-  "1 Ocak 2027": "1 January 2027", "Uygulamanın simgesi yenilendi: cirit biraz sağa kaydı.": "The app icon is updated: the javelin moved a little to the right.", "Mikrofona yeni bir hazır ses eklendi: Vokal performans. Şarkı söylemek için, + düğmesinde.": "Added a new ready-made voice for the microphone: Vocal performance. It is for singing, under the + button.",
+  "1 Ocak 2027": "1 January 2027", "Simgedeki ciritin ucu küçüldü, köşeden biraz uzaklaştı.": "The javelin in the icon has a smaller head, a little further from the corner.", "Vokal performans sesi ayarlandı: daha yüksek, daha parlak, reverb’ü daha az.": "Adjusted the Vocal performance voice: louder, brighter, with less reverb.", "Uygulamanın simgesi yenilendi: cirit biraz sağa kaydı.": "The app icon is updated: the javelin moved a little to the right.", "Mikrofona yeni bir hazır ses eklendi: Vokal performans. Şarkı söylemek için, + düğmesinde.": "Added a new ready-made voice for the microphone: Vocal performance. It is for singing, under the + button.",
   "31 Aralık 2026": "31 December 2026", "· Mikrofon": "· Microphone",
   "Bölüm": "Section",
   "Kulaklık": "Headphones",

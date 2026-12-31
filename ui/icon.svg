@@ -3,7 +3,7 @@
   <rect width="64" height="64" rx="15" fill="#5a2f58"/>
   <path d="M7 45C17 45 18 22 27 22S37 45 57 45" fill="none" stroke="#ffa49c" stroke-width="4.5" stroke-linecap="round"/>
   <g transform="translate(2.8 0) rotate(-45 32 32)" fill="#fff" stroke="#5a2f58" stroke-width="3" stroke-linejoin="round" paint-order="stroke">
-    <path d="M-4 32 11 29.8H45V34.2H11Z"/>
-    <path d="M44 25.5 67 32 44 38.5 39 32Z"/>
+    <path d="M-4 32 11 29.8H45.46V34.2H11Z"/>
+    <path d="M44.64 26.67 63.5 32 44.64 37.33 40.54 32Z"/>
   </g>
 </svg>
