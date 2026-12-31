@@ -28,6 +28,8 @@ pub struct Levels {
 struct Shared {
     asked: Option<Instant>,
     running: bool,
+    /// The output that was chosen; none is any with the EQ on it.
+    device: Option<String>,
     gain: f64,
     bands: Vec<[f64; 5]>,
     levels: Option<Levels>,
@@ -39,9 +41,9 @@ pub struct Meter(Arc<Mutex<Shared>>);
 /// `gain` and `bands` ([b0, b1, b2, a1, a2] each) are the EQ to undo. Nothing comes back
 /// when the default output has no EQ on it.
 #[tauri::command]
-pub fn meter(state: tauri::State<Meter>, gain: f64, bands: Vec<[f64; 5]>) -> Option<Levels> {
+pub fn meter(state: tauri::State<Meter>, gain: f64, bands: Vec<[f64; 5]>, device: Option<String>) -> Option<Levels> {
     let mut s = state.0.lock().unwrap();
-    (s.asked, s.gain, s.bands) = (Some(Instant::now()), gain, bands);
+    (s.asked, s.gain, s.bands, s.device) = (Some(Instant::now()), gain, bands, device);
     if !s.running {
         s.running = true;
         let shared = state.0.clone();
@@ -88,6 +90,7 @@ struct Output {
 
 fn listen(shared: &Mutex<Shared>) {
     let mut output: Option<Output> = None;
+    let mut chosen = None;
     let mut checked: Option<Instant> = None;
     // SAFETY: plain COM calls; everything made here is used and dropped on this thread.
     let devices: windows::core::Result<IMMDeviceEnumerator> = unsafe {
@@ -97,6 +100,9 @@ fn listen(shared: &Mutex<Shared>) {
     loop {
         {
             let mut s = shared.lock().unwrap();
+            if chosen != s.device {
+                (output, checked, chosen) = (None, None, s.device.clone());
+            }
             if devices.is_err() || s.asked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
                 (s.running, s.levels) = (false, None);
                 return;
@@ -107,7 +113,7 @@ fn listen(shared: &Mutex<Shared>) {
             checked = Some(Instant::now());
             let now = devices.as_ref().ok().and_then(|d| default_output(d).ok());
             if now.as_ref().map(|o| &o.id) != output.as_ref().map(|o| &o.id) {
-                output = now.filter(|o| store::has_eq(&o.id));
+                output = now.filter(|o| store::has_eq(&o.id) && store::is_chosen(&o.id, chosen.as_deref()));
                 shared.lock().unwrap().levels = output.as_ref().map(|_| Levels::default());
             }
         }

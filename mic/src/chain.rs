@@ -1,5 +1,6 @@
 use crate::{
     dsp::*,
+    guitar::*,
     levels::{Tops, LIST},
     pitch::{Pitch, Tune},
 };
@@ -54,13 +55,16 @@ impl Chain {
                 "gate" => Box::new(Gate::new(n(0, -80.0, 0.0), rate)),
                 "eq" => {
                     let whole = |b: &&[f32]| b.iter().all(|v| v.is_finite());
-                    let bands: Vec<_> = v.get(1..).unwrap_or(&[]).chunks_exact(4).take(8).filter(whole)
+                    let bands: Vec<_> = v.get(1..).unwrap_or(&[]).chunks_exact(4).take(9).filter(whole)
                         .map(|b| [b[0], b[1].clamp(20.0, 20000.0), b[2].clamp(-18.0, 18.0), b[3].clamp(0.1, 10.0)])
                         .collect();
                     Box::new(Eq::new(n(0, 0.0, 400.0), &bands, rate))
                 }
                 "deess" => Box::new(DeEsser::new(n(0, 0.0, 1.0), rate)),
                 "comp" => Box::new(Compressor::new(n(0, -60.0, 0.0), n(1, 1.0, 20.0), n(2, 0.0, 24.0), rate)),
+                "multi" => Box::new(Multiband::new([n(0, 0.0, 1.0), n(1, 0.0, 1.0), n(2, 0.0, 1.0)], n(3, 0.0, 24.0), rate)),
+                "dist" => Box::new(Distortion::new(n(0, 0.0, 2.0) as u32, n(1, 0.0, 1.0), rate)),
+                "vol" => Box::new(Volume(gain(v.first().copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(-24.0, 24.0)))),
                 "warm" => Box::new(Saturator::new(n(0, 0.0, 1.0))),
                 "tune" => Box::new(Tune::new(n(0, 0.0, 1.0), n(1, 0.0, 24.0) as u32, rate)),
                 "pitch" => Box::new(Pitch::new(v.first().copied().filter(|v| v.is_finite()).unwrap_or(0.0), rate)),
@@ -68,6 +72,17 @@ impl Chain {
                 "chorus" => Box::new(Chorus::new(n(0, 0.0, 1.0), rate)),
                 "delay" => Box::new(Delay::new(n(0, 20.0, 2000.0), n(1, 0.0, 0.92), n(2, 0.0, 1.0), rate)),
                 "reverb" => Box::new(Reverb::new(n(0, 0.0, 1.0), n(1, 0.0, 1.0), rate)),
+                "tuner" => Box::new(Tuner::new(rate)),
+                "wah" => Box::new(Wah::new(n(0, 0.0, 1.0), n(1, 0.0, 1.0), rate)),
+                "octave" => Box::new(Octave::new(n(0, 0.0, 1.0), rate)),
+                "over" => Box::new(pedal(0, n(0, 0.0, 1.0), n(1, 0.0, 1.0), rate)),
+                "hard" => Box::new(pedal(1, n(0, 0.0, 1.0), n(1, 0.0, 1.0), rate)),
+                "fuzz" => Box::new(pedal(2, n(0, 0.0, 1.0), n(1, 0.0, 1.0), rate)),
+                "amp" => Box::new(amp(n(0, 0.0, 2.0) as u32, n(1, 0.0, 1.0), [n(2, 0.0, 1.0), n(3, 0.0, 1.0), n(4, 0.0, 1.0)], rate)),
+                "cab" => Box::new(cabinet(n(0, 0.0, 2.0) as u32, rate)),
+                "trem" => Box::new(Tremolo::new(n(0, 0.1, 20.0), n(1, 0.0, 1.0), rate)),
+                "phaser" => Box::new(Phaser::new(n(0, 0.02, 10.0), n(1, 0.0, 1.0), rate)),
+                "flanger" => Box::new(Flanger::new(n(0, 0.02, 10.0), n(1, 0.0, 1.0), rate)),
                 _ => continue,
             };
             voices.last_mut().unwrap().fx.push(effect);
@@ -78,6 +93,10 @@ impl Chain {
     pub fn late(&self) -> f32 {
         let slowest = self.voices.iter().map(|v| v.fx.iter().map(|f| f.late()).sum::<f32>()).fold(0.0, f32::max);
         (slowest + self.limiter.late()) * 1000.0 / self.rate
+    }
+    /// The note each voice's tuner hears, in Hz; 0 without one.
+    pub fn notes(&self) -> [f32; 2] {
+        std::array::from_fn(|i| self.voices.get(i).and_then(|v| v.fx.iter().find_map(|f| f.note())).unwrap_or(0.0))
     }
     #[inline]
     pub fn run(&mut self, left: f32, right: f32) -> f32 {

@@ -8,6 +8,10 @@ pub trait Fx: Send {
     fn late(&self) -> f32 {
         0.0
     }
+    /// The note it hears in Hz, 0 without one. None for all but the tuner.
+    fn note(&self) -> Option<f32> {
+        None
+    }
 }
 
 /// Very small numbers are slow to calculate with. This rounds them to zero until dropped.
@@ -156,15 +160,17 @@ impl Fx for Gate {
 
 pub struct Eq(Vec<Biquad>);
 impl Eq {
-    /// Bands of a shape (0 a peak, 1 a low shelf, 2 a high shelf), frequency, gain and Q.
+    /// Bands of a shape (0 a peak, 1 a low shelf, 2 a high shelf, 3 a low cut, 4 a high cut), frequency, gain and Q.
     pub fn new(cut: f32, bands: &[[f32; 4]], rate: f32) -> Self {
         let shape = |kind: f32, db: f64| match kind as i32 {
             1 => Shape::Low(db),
             2 => Shape::High(db),
+            3 => Shape::LowCut,
+            4 => Shape::HighCut,
             _ => Shape::Peak(db),
         };
         let cut = (cut >= 20.0).then(|| Biquad::new(Shape::LowCut, cut, 0.707, rate));
-        let bands = bands.iter().filter(|b| b[2].abs() > 0.04).map(|[kind, hz, db, q]| Biquad::new(shape(*kind, *db as f64), *hz, *q as f64, rate));
+        let bands = bands.iter().filter(|b| b[0] >= 3.0 || b[2].abs() > 0.04).map(|[kind, hz, db, q]| Biquad::new(shape(*kind, *db as f64), *hz, *q as f64, rate));
         Self(cut.into_iter().chain(bands).collect())
     }
 }
@@ -252,25 +258,132 @@ impl Fx for Compressor {
     }
 }
 
+/// Compresses the lows, the middle and the highs apart, so that a loud one does not turn the others down.
+pub struct Multiband {
+    low: [Biquad; 2],
+    rest: [Biquad; 2],
+    // Both halves of the upper split, on the lows too: without them the bands would not add up again.
+    turn: [[Biquad; 2]; 2],
+    mid: [Biquad; 2],
+    high: [Biquad; 2],
+    bands: [Compressor; 3],
+    makeup: f32,
+}
+impl Multiband {
+    pub fn new(amounts: [f32; 3], makeup: f32, rate: f32) -> Self {
+        let two = |shape, hz| {
+            let b = Biquad::new(shape, hz, std::f64::consts::FRAC_1_SQRT_2, rate);
+            [b.clone(), b]
+        };
+        let (split, upper) = (200.0, 3000.0);
+        Self {
+            low: two(Shape::HighCut, split),
+            rest: two(Shape::LowCut, split),
+            turn: [two(Shape::HighCut, upper), two(Shape::LowCut, upper)],
+            mid: two(Shape::HighCut, upper),
+            high: two(Shape::LowCut, upper),
+            // The highs of a voice are quieter, so theirs starts lower.
+            bands: [(amounts[0], -34.0), (amounts[1], -32.0), (amounts[2], -42.0)].map(|(a, t)| Compressor::new(t, 1.0 / (1.0 - 0.8 * a), 0.0, rate)),
+            makeup: gain(makeup),
+        }
+    }
+}
+impl Fx for Multiband {
+    fn run(&mut self, x: f32) -> f32 {
+        let through = |b: &mut [Biquad; 2], x: f32| b.iter_mut().fold(x, |x, b| b.run(x));
+        let (low, rest) = (through(&mut self.low, x), through(&mut self.rest, x));
+        let low = through(&mut self.turn[0], low) + through(&mut self.turn[1], low);
+        let split = [low, through(&mut self.mid, rest), through(&mut self.high, rest)];
+        self.bands.iter_mut().zip(split).map(|(c, x)| c.run(x)).sum::<f32>() * self.makeup
+    }
+}
+
+/// Louder or quieter, nothing else.
+pub struct Volume(pub f32);
+impl Fx for Volume {
+    fn run(&mut self, x: f32) -> f32 {
+        x * self.0
+    }
+}
+
+/// Worse on purpose: 0 a walkie-talkie, 1 a megaphone, 2 a poor microphone.
+pub struct Distortion {
+    before: Vec<Biquad>,
+    clip: Option<Saturator>,
+    after: Vec<Biquad>,
+    held: f32,
+    phase: f32,
+    step: f32, // of a sample of the poor microphone
+    levels: f32,
+    level: f32,
+    wet: f32,
+}
+impl Distortion {
+    pub fn new(kind: u32, amount: f32, rate: f32) -> Self {
+        let b = |shape, hz, q| Biquad::new(shape, hz, q, rate);
+        let (low, high) = (|hz| b(Shape::LowCut, hz, 0.8), |hz| b(Shape::HighCut, hz, 0.8));
+        let poor = 14000.0 * 0.35f32.powf(amount); // samples a second
+        let (before, clip, after, level) = match kind {
+            0 => (vec![low(450.0), low(450.0)], Some(0.35 + 0.65 * amount), vec![high(2700.0), high(2700.0)], 1.3),
+            1 => (vec![low(550.0), b(Shape::Peak(9.0), 1500.0, 1.2)], Some(0.5 + 0.5 * amount), vec![high(4200.0), low(400.0)], 1.0),
+            _ => (vec![low(150.0), high(poor * 0.45)], None, vec![high(poor * 0.7)], 1.0),
+        };
+        Self {
+            before,
+            clip: clip.map(Saturator::new),
+            after,
+            held: 0.0,
+            phase: 0.0,
+            step: (poor / rate).min(1.0),
+            levels: 2f32.powf(8.0 - 3.0 * amount),
+            level,
+            wet: (amount * 2.0).min(1.0),
+        }
+    }
+}
+impl Fx for Distortion {
+    fn run(&mut self, x: f32) -> f32 {
+        let y = self.before.iter_mut().fold(x, |x, b| b.run(x));
+        let y = if let Some(clip) = &mut self.clip {
+            clip.run(y)
+        } else {
+            self.phase += self.step;
+            if self.phase >= 1.0 {
+                self.phase -= 1.0;
+                self.held = (y * self.levels).round() / self.levels;
+            }
+            self.held
+        };
+        let y = self.after.iter_mut().fold(y, |x, b| b.run(x));
+        x * (1.0 - self.wet) + y * self.level * self.wet
+    }
+}
+
 /// Warmth: soft clipping. Integrating between two samples keeps most of the harsh aliasing out.
 pub struct Saturator {
     drive: f64,
     level: f64,
+    bias: f64,
     last: (f64, f64),
 }
 impl Saturator {
     pub fn new(amount: f32) -> Self {
         let drive = 10f64.powf(amount as f64 * 28.0 / 20.0);
         // About as loud as before for a voice peaking at a quarter of full scale.
-        Self { drive, level: 0.25 / (0.25 * drive).tanh() * 10f64.powf(-0.3 * amount as f64), last: (0.0, 0.0) }
+        Self { drive, level: 0.25 / (0.25 * drive).tanh() * 10f64.powf(-0.3 * amount as f64), bias: 0.0, last: (0.0, 0.0) }
+    }
+    /// With so much gain into it, for a guitar. A bias bends one half of the wave more, as a tube does.
+    pub fn driven(db: f32, bias: f64) -> Self {
+        let drive = 10f64.powf(db as f64 / 20.0);
+        Self { drive, level: 0.25 / (0.25 * drive).tanh(), bias, last: (bias, bias.cosh().ln()) }
     }
 }
 impl Fx for Saturator {
     fn run(&mut self, x: f32) -> f32 {
-        let x = x as f64 * self.drive;
+        let x = x as f64 * self.drive + self.bias;
         let area = x.abs() + (-2.0 * x.abs()).exp().ln_1p() - std::f64::consts::LN_2; // of tanh
         let step = x - self.last.0;
-        let y = if step.abs() > 1e-4 { (area - self.last.1) / step } else { ((x + self.last.0) / 2.0).tanh() };
+        let y = if step.abs() > 1e-4 { (area - self.last.1) / step } else { ((x + self.last.0) / 2.0).tanh() } - self.bias.tanh();
         self.last = (x, area);
         (y * self.level) as f32
     }

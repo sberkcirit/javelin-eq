@@ -62,6 +62,7 @@ struct Open {
     asked: Option<Instant>,
     running: bool,
     top: f32,
+    device: Option<String>,
 }
 #[derive(Default)]
 pub struct Watching {
@@ -75,13 +76,16 @@ pub struct MicLevels {
     ends: [f32; 2],
     stages: Vec<[f32; 2]>,
     late: f32,
+    /// What the tuner on each input hears, in Hz.
+    notes: [f32; 2],
 }
 
+/// `device` is the microphone that was chosen; none is any with the effects on it.
 #[tauri::command]
-pub fn mic_levels(state: tauri::State<Watching>) -> MicLevels {
+pub fn mic_levels(state: tauri::State<Watching>, device: Option<String>) -> MicLevels {
     let heard = {
         let mut o = state.open.lock().unwrap();
-        o.asked = Some(Instant::now());
+        (o.asked, o.device) = (Some(Instant::now()), device);
         if !o.running {
             o.running = true;
             let open = state.open.clone();
@@ -100,16 +104,17 @@ pub fn mic_levels(state: tauri::State<Watching>) -> MicLevels {
     }
     if let Some((beat, tops)) = l.0.as_ref().map(Levels::take) {
         if beat != std::mem::replace(&mut l.1, beat) {
-            return MicLevels { ends: tops.ends, stages: tops.stages.into(), late: tops.late };
+            return MicLevels { ends: tops.ends, stages: tops.stages.into(), late: tops.late, notes: tops.notes };
         }
     }
-    MicLevels { ends: [heard; 2], stages: vec![], late: 0.0 } // no effects are running
+    MicLevels { ends: [heard; 2], stages: vec![], late: 0.0, notes: [0.0; 2] } // no effects are running
 }
 
 unsafe fn watch(open_for: &Mutex<Open>) -> windows::core::Result<()> {
     let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-    let client = open(&microphone(&devices)?)?;
+    let device = open_for.lock().unwrap().device.clone();
+    let client = open(&microphone(&devices, device.as_deref())?)?;
     let capture: IAudioCaptureClient = client.GetService()?;
     client.Start()?;
     let result = (|| loop {
@@ -124,7 +129,7 @@ unsafe fn watch(open_for: &Mutex<Open>) -> windows::core::Result<()> {
         }
         let mut o = open_for.lock().unwrap();
         o.top = o.top.max(top);
-        if o.asked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+        if o.device != device || o.asked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
             return Ok(());
         }
         drop(o);
@@ -175,7 +180,7 @@ pub struct Heard {
 /// tells whether that is running. `settings` are the effects, `gain` how loud (1 is unchanged),
 /// `buffer` the samples the driver handles at a time (none: a good small size, 0: leave the driver's).
 #[tauri::command(async)] // opening the devices can take a moment
-pub fn mic_listen(state: tauri::State<Listening>, on: Option<bool>, settings: String, gain: f32, buffer: Option<i32>) -> Result<Heard, String> {
+pub fn mic_listen(state: tauri::State<Listening>, on: Option<bool>, settings: String, gain: f32, buffer: Option<i32>, device: Option<String>) -> Result<Heard, String> {
     match on {
         None => {}
         Some(false) => state.stop(),
@@ -196,9 +201,9 @@ pub fn mic_listen(state: tauri::State<Listening>, on: Option<bool>, settings: St
             };
             let thread = std::thread::spawn(move || {
                 // Straight through the sound card's driver where that can be done, else through Windows.
-                if !p.stop.load(Ordering::Relaxed) && direct(&p, buffer, &tell).is_none() {
+                if !p.stop.load(Ordering::Relaxed) && direct(&p, buffer, device.as_deref(), &tell).is_none() {
                     // SAFETY: COM calls; everything made in there is used and dropped on this thread.
-                    if let Err(e) = unsafe { play(&p.stop, &tell) } {
+                    if let Err(e) = unsafe { play(&p.stop, device.as_deref(), &tell) } {
                         let _ = tell.send(Err(format!("Mikrofon dinlenemedi: {}", e.message())));
                     }
                 }
@@ -223,9 +228,9 @@ pub fn mic_update(state: tauri::State<Listening>, settings: String, gain: f32) {
 }
 
 /// The driver that has both the microphone and the headphones on it, and which of its sockets.
-unsafe fn driver(buffer: asio::Buffer) -> Option<(asio::Request, IAudioEndpointVolume)> {
+unsafe fn driver(buffer: asio::Buffer, device: Option<&str>) -> Option<(asio::Request, IAudioEndpointVolume)> {
     let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-    let (mic, out) = (microphone(&devices).ok()?, devices.GetDefaultAudioEndpoint(eRender, eConsole).ok()?);
+    let (mic, out) = (microphone(&devices, device).ok()?, devices.GetDefaultAudioEndpoint(eRender, eConsole).ok()?);
     let (mic, name) = (store::device_names(true, &id_of(&mic).ok()?)?, store::device_names(false, &id_of(&out).ok()?)?);
     let drivers = store::asio_drivers();
     let found = asio::pick(&mic.0, &drivers)?;
@@ -238,10 +243,10 @@ unsafe fn driver(buffer: asio::Buffer) -> Option<(asio::Request, IAudioEndpointV
 }
 
 /// None when there is no such driver or it did not open, so nothing was played.
-fn direct(player: &Player, buffer: asio::Buffer, tell: &mpsc::Sender<Result<(), String>>) -> Option<()> {
+fn direct(player: &Player, buffer: asio::Buffer, device: Option<&str>, tell: &mpsc::Sender<Result<(), String>>) -> Option<()> {
     // SAFETY: COM on this thread, in the kind of apartment the drivers want.
     let _com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    let result = unsafe { driver(buffer) }.and_then(|(request, volume)| {
+    let result = unsafe { driver(buffer, device) }.and_then(|(request, volume)| {
         let done = asio::play(
             &request,
             &player.controls,
@@ -277,18 +282,19 @@ unsafe fn id_of(device: &IMMDevice) -> windows::core::Result<String> {
     Ok(id)
 }
 
-/// The microphone with the effects on it: the default one if it has them.
-unsafe fn microphone(devices: &IMMDeviceEnumerator) -> windows::core::Result<IMMDevice> {
+/// The microphone with the effects on it: the chosen one, else the default one if it has them.
+unsafe fn microphone(devices: &IMMDeviceEnumerator, chosen: Option<&str>) -> windows::core::Result<IMMDevice> {
+    let has = |d: &IMMDevice| id_of(d).map(|id| store::has_effects(&id) && store::is_chosen(&id, chosen));
     let default = devices.GetDefaultAudioEndpoint(eCapture, eConsole);
     if let Ok(d) = &default {
-        if store::has_effects(&id_of(d)?) {
+        if has(d)? {
             return default;
         }
     }
     let all = devices.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
     for i in 0..all.GetCount()? {
         let d = all.Item(i)?;
-        if store::has_effects(&id_of(&d)?) {
+        if has(&d)? {
             return Ok(d);
         }
     }
@@ -304,10 +310,10 @@ unsafe fn open(device: &IMMDevice) -> windows::core::Result<IAudioClient> {
     Ok(client)
 }
 
-unsafe fn play(stop: &AtomicBool, tell: &mpsc::Sender<Result<(), String>>) -> windows::core::Result<()> {
+unsafe fn play(stop: &AtomicBool, device: Option<&str>, tell: &mpsc::Sender<Result<(), String>>) -> windows::core::Result<()> {
     let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-    let (mic, out) = (open(&microphone(&devices)?)?, open(&devices.GetDefaultAudioEndpoint(eRender, eConsole)?)?);
+    let (mic, out) = (open(&microphone(&devices, device)?)?, open(&devices.GetDefaultAudioEndpoint(eRender, eConsole)?)?);
     let (capture, render): (IAudioCaptureClient, IAudioRenderClient) = (mic.GetService()?, out.GetService()?);
     let size = out.GetBufferSize()?;
     mic.Start()?;
@@ -382,7 +388,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let ticks = AtomicU32::new(0);
         let _com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        let (request, _) = unsafe { driver(buffer) }.expect("a driver with both");
+        let (request, _) = unsafe { driver(buffer, None) }.expect("a driver with both");
         let opened = Mutex::new(None);
         asio::play(&request, &controls, &stop, |o| *opened.lock().unwrap() = Some(o), || {
             let n = ticks.fetch_add(1, Ordering::Relaxed);
@@ -398,7 +404,7 @@ mod tests {
     #[test]
     #[ignore]
     fn the_microphone_has_a_level() {
-        let open = Arc::new(Mutex::new(Open { asked: Some(Instant::now()), running: true, top: 0.0 }));
+        let open = Arc::new(Mutex::new(Open { asked: Some(Instant::now()), running: true, ..Default::default() }));
         let levels = Levels::open(&store::config_dir().unwrap().join(levels::FILE));
         let before = levels.as_ref().ok().map(|l| l.take().0);
         unsafe { watch(&open) }.unwrap();

@@ -2,7 +2,8 @@ use javelin_mic::{chain::Chain, dsp::*, pitch::Detector};
 use std::f32::consts::PI;
 
 const RATE: f32 = 48000.0;
-const ALL: &str = "gate -50\ntune 1 0\npitch -3\neq 80 1 180 3 0.707 0 1000 -2 0.6 2 5000 4 0.707\ndeess 0.6\ncomp -24 4 6\nwarm 0.5\nrobot 110 0.4\nchorus 0.5\ndelay 300 0.5 0.4\nreverb 0.6 0.4";
+const ALL: &str = "gate -50\ntune 1 0\npitch -3\neq 80 1 180 3 0.707 0 1000 -2 0.6 2 5000 4 0.707\ndeess 0.6\ncomp -24 4 6\nmulti 0.4 0.4 0.4 4\nwarm 0.5\ndist 1 0.3\nvol -3\nrobot 110 0.4\nchorus 0.5\ndelay 300 0.5 0.4\nreverb 0.6 0.4";
+const GUITAR: &str = "tuner\nwah 0.5 0.8\noctave 0.5\nover 0.4 0.5\nhard 0.5 0.5\nfuzz 0.5 0.5\namp 2 0.5 0.5 0.5 0.5\ncab 2\nphaser 0.5 0.6\nflanger 0.3 0.5\ntrem 5 0.6";
 
 struct Rng(u64);
 impl Rng {
@@ -100,6 +101,9 @@ fn eq_bands() {
     near(gain("eq 0 0 1000 6 3", 1000.0), 6.0, 0.1);
     near(gain("eq 0 0 1000 6 3", 1200.0), 2.716, 0.15); // as ui/eq.js draws it
     near(gain("eq 0 0 300 2 1 0 8000 -9 4", 8000.0), -9.0, 0.2);
+    near(gain("eq 0 3 100 0 0.707", 100.0), -3.0, 0.1);
+    assert!(gain("eq 0 3 100 0 0.707", 30.0) < -18.0 && gain("eq 0 4 3000 0 0.707", 12000.0) < -23.0);
+    near(gain("eq 0 4 9000 0 2", 12000.0), -3.216, 0.05); // as ui/mic.js draws it
     near(gain("eq 0 0 x 6 1 0 1000 6", 1000.0), 0.0, 0.1); // broken and unfinished bands are left out
     assert!(gain("eq 100 1 180 0 0.707 0 1000 0 0.6 2 5000 0 0.707", 30.0) < -18.0);
 }
@@ -189,7 +193,7 @@ fn levels_stay_sensible() {
 #[test]
 fn survives_anything() {
     let mut r = Rng(11);
-    let names = ["gate", "eq", "deess", "comp", "warm", "tune", "pitch", "robot", "chorus", "delay", "reverb", "input", "what", ""];
+    let names = ["gate", "eq", "deess", "comp", "warm", "multi", "dist", "vol", "tune", "pitch", "robot", "chorus", "delay", "reverb", "input", "what", "", "tuner", "wah", "octave", "over", "hard", "fuzz", "amp", "cab", "trem", "phaser", "flanger"];
     let odd = ["nan", "inf", "-inf", "1e30", "-1e30", "", "x", "0", "1", "-1", "100", "0.5", "-20", "12", "24"];
     for round in 0..250 {
         let rate = [8000.0, 16000.0, 44100.0, 48000.0, 96000.0, 192000.0, f32::NAN, 0.0][round % 8];
@@ -230,7 +234,7 @@ fn how_late_and_how_heavy() {
         println!("late {:5.1} ms  {}", late as f32 / 48.0, s.replace('\n', ", "));
     }
     let x = voice(|_| 130.0, 0.3, 10.0);
-    for s in ALL.lines().chain([ALL]) {
+    for s in ALL.lines().chain([ALL]).chain(GUITAR.lines()).chain([GUITAR]) {
         let t = std::time::Instant::now();
         std::hint::black_box(run(s, &x));
         println!("load {:5.2}% of one core  {}", t.elapsed().as_secs_f32() * 10.0, s.replace('\n', ", "));
@@ -273,4 +277,213 @@ fn it_tells_how_late_it_is() {
     // As measured in `how_late_and_how_heavy`: the voice fits its own past best there.
     assert!((6.0..14.0).contains(&late("tune 1 0")) && (6.0..14.0).contains(&late("pitch -3")), "{} {}", late("tune 1 0"), late("pitch -3"));
     near(late("input 1\npitch 0\ninput 2\ngate -50"), late("pitch 0"), 0.1);
+}
+
+#[test]
+fn the_ready_made_voices_work() {
+    // PRESETS of ui/mic.js, as it hands them over.
+    for s in [
+        "gate -52\neq 0 3 80 0 0.71 0 300 -2 1 2 8000 2 0.71\ndeess 0.4\ncomp -26 3 5",
+        "gate -50\neq 0 3 70 0 0.71 1 120 4 0.71 0 350 -3 1 0 4000 3 1 2 10000 2 0.71\ndeess 0.5\ncomp -30 4 7\nwarm 0.25",
+        "gate -50\neq 0 3 400 0 0.71 3 400 0 0.71 0 1600 5 1 4 3200 0 0.71 4 3200 0 0.71\ncomp -32 8 8\nwarm 0.7",
+        "gate -50\neq 0 3 100 0 0.71\ncomp -28 4 6\nrobot 110 0.9\nchorus 0.25",
+        "gate -50\npitch -4\neq 0 3 60 0 0.71 1 150 3 0.71\ncomp -26 3 5",
+    ] {
+        for level in [0.05, 0.2, 0.7] {
+            let out = run(s, &voice(|t| 130.0 + 20.0 * (3.0 * t).sin(), level, 1.5));
+            let (loud, top) = (rms(tail(&out)), out.iter().fold(0f32, |m, v| m.max(v.abs())));
+            println!("{level}: {loud:.3} {top:.3} {}", s.replace('\n', ", "));
+            assert!(out.iter().all(|v| v.is_finite()) && top <= 1.0 && loud > 0.01 && loud < 0.5);
+        }
+        assert!(rms(tail(&run(s, &vec![0.0; 48000]))) < 1e-4);
+    }
+}
+
+#[test]
+fn multiband_volume_and_distortion() {
+    let loud = |s: &str, hz: f32, level: f32| db(rms(tail(&run(s, &sine(hz, level, 1.0)))) / rms(tail(&sine(hz, level, 1.0))));
+    for hz in [60.0, 150.0, 200.0, 300.0, 1000.0, 2500.0, 3000.0, 4000.0, 9000.0] {
+        near(loud("multi 0 0 0 0", hz, 0.1), 0.0, 0.1); // the bands add up again
+    }
+    near(loud("multi 0 0 0 6", 1000.0, 0.1), 6.0, 0.1);
+    // Each turns its own part down and leaves the others.
+    for (s, hz) in [("multi 1 0 0 0", 80.0), ("multi 0 1 0 0", 800.0), ("multi 0 0 1 0", 8000.0)] {
+        for other in [80.0, 800.0, 8000.0] {
+            let change = loud(s, other, 0.3);
+            assert!(if other == hz { change < -8.0 } else { change.abs() < 0.5 }, "{s} at {other}: {change}");
+        }
+    }
+    near(loud("vol -12", 500.0, 0.2), -12.0, 0.1);
+    near(loud("vol 6", 500.0, 0.2), 6.0, 0.1);
+    near(loud("vol", 500.0, 0.2), 0.0, 0.1);
+    let x = voice(|t| 130.0 + 20.0 * (3.0 * t).sin(), 0.3, 1.5);
+    for kind in 0..3 {
+        near(db(rms(tail(&run(&format!("dist {kind} 0"), &x))) / rms(tail(&x))), 0.0, 0.1); // nothing at 0
+        for amount in [0.3, 0.6, 1.0] {
+            let y = run(&format!("dist {kind} {amount}"), &x);
+            let change = db(rms(tail(&y)) / rms(tail(&x)));
+            println!("dist {kind} {amount}: {change:.1} dB");
+            assert!(change.abs() < 9.0, "dist {kind} {amount}: {change}");
+        }
+    }
+    assert!(loud("dist 0 1", 100.0, 0.2) < -15.0 && loud("dist 0 1", 1000.0, 0.2) > -8.0);
+}
+
+/// A plucked string (Karplus and Strong), one note after another.
+fn guitar(notes: &[f32], level: f32, seconds: f32) -> Vec<f32> {
+    let (mut r, mut out) = (Rng(9), vec![]);
+    for hz in notes {
+        let period = RATE / hz - 0.5; // the average of two samples is half a sample late
+        let n = period.floor() as usize;
+        let (mut line, mut at, part) = ((0..n + 2).map(|_| r.next() - 0.5).collect::<Vec<_>>(), 0, period.fract());
+        let len = line.len();
+        let mut last = 0.0;
+        for _ in 0..(seconds * RATE) as usize {
+            let read = |d: usize| line[(at + len - d) % len];
+            let y = read(n) * (1.0 - part) + read(n + 1) * part;
+            line[at] = 0.998 * (y + last) / 2.0;
+            last = y;
+            at = (at + 1) % len;
+            out.push(y);
+        }
+    }
+    let mean = out.iter().sum::<f32>() / out.len() as f32;
+    let top = out.iter().fold(0f32, |m, v| m.max((v - mean).abs()));
+    out.iter().map(|v| (v - mean) / top * level).collect()
+}
+const E: f32 = 82.41;
+
+#[test]
+fn the_guitar_effects_are_about_as_loud_as_the_guitar() {
+    let mut wrong = vec![];
+    for level in [0.08, 0.25, 0.7] {
+        let x = guitar(&[E, 110.0, 196.0, 329.6], level, 0.6);
+        let mut all: Vec<String> = ["over", "hard", "fuzz"].iter().flat_map(|k| ["0 0.5", "0.5 0", "0.5 0.5", "0.5 1", "1 0.5"].map(|v| format!("{k} {v}"))).collect();
+        all.extend((0..3).flat_map(|k| [0.0, 0.5, 1.0].map(|d| format!("amp {k} {d} 0.5 0.5 0.5"))));
+        all.extend(["cab 0", "cab 1", "cab 2", "wah 0 1", "wah 0.5 1", "wah 1 1", "octave 1", "trem 5 1", "phaser 0.5 1", "flanger 0.3 1"].map(String::from));
+        for s in all {
+            let y = run(&s, &x);
+            let change = db(rms(&y) / rms(&x));
+            println!("{level} {s}: {change:+.1} dB, mean {:.4}", y.iter().sum::<f32>() / y.len() as f32);
+            // Clipping evens the levels out: soft playing gets louder, hard playing softer.
+            let near = if s.starts_with("cab") || s.starts_with("trem") || s.starts_with("ph") || s.starts_with("fl") || s.starts_with("oct") { -8.0..4.0 } else { -12.0..17.0 };
+            if !near.contains(&change) || y.iter().sum::<f32>().abs() / y.len() as f32 > 0.01 { wrong.push(format!("{level} {s}: {change:.1}")); }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn more_drive_is_more_distortion_and_a_cabinet_takes_the_fizz() {
+    // What is left of a sine after taking the sine itself out.
+    let extra = |s: &str| {
+        let y = run(s, &sine(200.0, 0.2, 1.0));
+        let y = tail(&y);
+        let (mut a, mut b) = (0.0, 0.0);
+        for (i, v) in y.iter().enumerate() {
+            let p = 2.0 * PI * 200.0 * i as f32 / RATE;
+            (a, b) = (a + v * p.sin(), b + v * p.cos());
+        }
+        let own = (a * a + b * b).sqrt() * 2f32.sqrt() / y.len() as f32;
+        (rms(y).powi(2) - own.powi(2)).max(0.0).sqrt() / own
+    };
+    for s in ["over X 0.5", "hard X 0.5", "amp 0 X 0.5 0.5 0.5", "amp 1 X 0.5 0.5 0.5"] {
+        let at = |d: &str| extra(&s.replace('X', d));
+        println!("{s}: {:.2} {:.2} {:.2}", at("0"), at("0.5"), at("1"));
+        assert!(at("0") < at("0.5") && at("0.5") < at("1"), "{s}");
+    }
+    assert!(extra("amp 0 0 0.5 0.5 0.5") < 0.05 && extra("amp 1 0.5 0.5 0.5 0.5") > 0.15 && extra("amp 2 0.5 0.5 0.5 0.5") > 0.25);
+    let gain = |s: &str, hz: f32| db(rms(tail(&run(s, &sine(hz, 0.05, 0.6)))) / rms(tail(&sine(hz, 0.05, 0.6))));
+    for k in 0..3 {
+        assert!(gain(&format!("cab {k}"), 10000.0) < -18.0 && gain(&format!("cab {k}"), 40.0) < -8.0);
+        near(gain(&format!("cab {k}"), 1000.0), 0.0, 3.0);
+    }
+    assert!(gain("amp 0 0 1 0.5 0.5", 80.0) > gain("amp 0 0 0 0.5 0.5", 80.0) + 15.0);
+    assert!(gain("amp 0 0 0.5 0.5 1", 6000.0) > gain("amp 0 0 0.5 0.5 0", 6000.0) + 15.0);
+    // Folded back sounds would be between the harmonics: a high note through the most drive stays clean of them.
+    let y = run("amp 2 1 0.5 0.5 0.5\ncab 1", &sine(1661.0, 0.3, 1.0));
+    let mut low = [Biquad::new(Shape::HighCut, 900.0, 0.707, RATE), Biquad::new(Shape::HighCut, 900.0, 0.707, RATE), Biquad::new(Shape::HighCut, 900.0, 0.707, RATE)];
+    let under: Vec<f32> = y.iter().map(|v| low.iter_mut().fold(*v, |x, b| b.run(x))).collect();
+    println!("under the note: {:.1} dB", db(rms(tail(&under)) / rms(tail(&y))));
+    assert!(db(rms(tail(&under)) / rms(tail(&y))) < -14.0);
+}
+
+#[test]
+fn the_tuner_hears_every_string() {
+    let note = |x: &[f32]| {
+        let mut c = Chain::new("tuner", RATE, false);
+        let mut heard = vec![];
+        for (i, v) in x.iter().enumerate() {
+            c.run(*v, 0.0);
+            if i > 9600 && i % 480 == 0 { heard.push(c.notes()[0]); }
+        }
+        heard.sort_by(f32::total_cmp);
+        heard[heard.len() / 2]
+    };
+    for hz in [82.41, 110.0, 146.83, 196.0, 246.94, 329.63] {
+        for off in [-30.0, 0.0, 12.0] {
+            let want = hz * 2f32.powf(off / 1200.0);
+            let wave: Vec<f32> = (0..48000).map(|i| (1..6).map(|k| (2.0 * PI * want * k as f32 * i as f32 / RATE).sin() / k as f32).sum::<f32>() * 0.1).collect();
+            println!("{hz} {off:+}: wave {:+.1}, string {:+.1} cents", cents(note(&wave), want), cents(note(&guitar(&[want], 0.3, 1.0)), want));
+            near(cents(note(&wave), want), 0.0, 2.0);
+            near(cents(note(&guitar(&[want], 0.3, 1.0)), want), 0.0, 6.0);
+        }
+    }
+    assert_eq!(note(&vec![0.0; 48000]), 0.0);
+    let x = guitar(&[E], 0.3, 0.5);
+    assert_eq!(run("tuner", &x), run("", &x)); // the sound stays as it is
+    let mut c = Chain::new("input 1\ncomp\ninput 2\ntuner", RATE, true);
+    let wave = sine(110.0, 0.3, 0.5);
+    wave.iter().for_each(|v| { c.run(0.0, *v); });
+    assert!(c.notes()[0] == 0.0 && cents(c.notes()[1], 110.0).abs() < 3.0);
+}
+
+#[test]
+fn wah_octave_and_the_swaying_ones_move() {
+    let x = sine(110.0, 0.3, 1.0);
+    // The octave below is there, and only with the effect.
+    let at = |y: &[f32], hz: f32| {
+        let (a, b) = tail(y).iter().enumerate().fold((0.0, 0.0), |(a, b), (i, v)| (a + v * (2.0 * PI * hz * i as f32 / RATE).sin(), b + v * (2.0 * PI * hz * i as f32 / RATE).cos()));
+        2.0 * f32::hypot(a, b) / tail(y).len() as f32
+    };
+    let y = run("octave 1", &sine(165.0, 0.3, 1.0));
+    println!("octave: {:.3} at 82.5, {:.3} at 165", at(&y, 82.5), at(&y, 165.0));
+    assert!(at(&run("octave 0", &sine(165.0, 0.3, 1.0)), 82.5) < 0.005 && at(&y, 165.0) > 0.15);
+    near(pitch_of(&y), 82.5, 1.0);
+    let swing = |s: &str, x: &[f32]| {
+        let y = run(s, x);
+        let loud: Vec<f32> = tail(&y).chunks(480).filter(|c| c.len() == 480).map(rms).collect();
+        db(loud.iter().fold(0f32, |m, v| m.max(*v)) / loud.iter().fold(9f32, |m, v| m.min(*v)).max(1e-4))
+    };
+    assert!(swing("trem 5 1", &x) > 15.0 && swing("trem 5 0", &x) < 1.0);
+    let high = sine(900.0, 0.2, 4.0);
+    assert!(swing("phaser 1 1", &high) > 6.0 && swing("flanger 1 1", &high) > 5.0);
+    // Playing harder opens the wah.
+    let bright = |level: f32| { let y = run("wah 0.5 1", &sine(1800.0, level, 0.5)); rms(tail(&y)) / level };
+    assert!(bright(0.3) > bright(0.01) * 2.0, "{} {}", bright(0.3), bright(0.01));
+    for s in ["octave 1", "phaser 0.5 1", "flanger 0.3 1", "wah 0.5 1", "hard 1 1", "amp 2 1 0.5 0.5 0.5"] {
+        let mut x = guitar(&[E], 0.3, 0.5);
+        x.extend(vec![0.0; 96000]);
+        assert!(db(rms(&run(s, &x)[110000..])) < -70.0, "{s}");
+    }
+}
+
+#[test]
+fn the_ready_made_guitars_work() {
+    // GUITARS of ui/mic.js, as it hands them over.
+    for s in [
+        "comp -26 3 4\namp 0 0.25 0.5 0.45 0.6\ncab 0\nchorus 0.3\nreverb 0.45 0.25",
+        "over 0.3 0.5\namp 1 0.25 0.5 0.6 0.5\ncab 1\nreverb 0.4 0.2",
+        "gate -60\namp 1 0.65 0.5 0.6 0.55\ncab 2\ndelay 350 0.2 0.1\nreverb 0.35 0.12",
+        "gate -55\nover 0.1 0.7\namp 2 0.6 0.6 0.35 0.6\ncab 2",
+        "comp -28 3 5\namp 0 0.2 0.45 0.45 0.6\ncab 1\nchorus 0.4\ndelay 450 0.55 0.45\nreverb 0.9 0.55",
+    ] {
+        for level in [0.08, 0.25, 0.7] {
+            let out = run(s, &guitar(&[E, 110.0, 196.0, 329.6], level, 0.6));
+            let (loud, top) = (rms(tail(&out)), out.iter().fold(0f32, |m, v| m.max(v.abs())));
+            println!("preset {level}: {:.1} dB, top {top:.2} {}", db(loud), s.replace('\n', ", "));
+            assert!(out.iter().all(|v| v.is_finite()) && top <= 1.0 && loud > 0.012 && loud < 0.45);
+        }
+        assert!(rms(tail(&run(s, &vec![0.0; 48000]))) < 1e-4);
+    }
 }

@@ -29,8 +29,18 @@ pub struct Loaded {
     config: String,
     state: Option<serde_json::Value>,
     /// Connected outputs on which Equalizer APO is registered.
-    outputs: Vec<String>,
+    outputs: Vec<Device>,
 }
+
+/// A connected device Equalizer APO is on. `id` is what its config calls it by.
+#[derive(Serialize)]
+pub struct Device {
+    id: String,
+    name: String,
+    detail: String,
+}
+const DEVICE: &str = "{b3f8fa53-0004-438e-9003-51a46e139bfc},6";
+const SOCKET: &str = "{a45c254e-df1c-4efd-8020-67d146a850e0},2";
 
 fn app_value(name: &str) -> Result<PathBuf, String> {
     RegKey::predef(HKEY_LOCAL_MACHINE)
@@ -123,23 +133,28 @@ fn runs_on(root: &str, id: &str) -> bool {
     RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(key, KEY_READ | KEY_WOW64_64KEY).is_ok_and(|d| registered(&d))
 }
 
+/// Whether a Windows id is that of the chosen device. Without a choice every one is.
+pub fn is_chosen(id: &str, chosen: Option<&str>) -> bool {
+    chosen.is_none_or(|c| id.rsplit('.').next().is_some_and(|key| key.eq_ignore_ascii_case(c)))
+}
+
 /// Connected outputs on which Equalizer APO is registered, by the name of the device.
 #[tauri::command]
-pub fn outputs() -> Vec<String> {
-    names(RENDER_KEY, "{b3f8fa53-0004-438e-9003-51a46e139bfc},6")
+pub fn outputs() -> Vec<Device> {
+    devices(RENDER_KEY, DEVICE, SOCKET)
 }
 
 /// The same for microphones, by the name of the socket: one device can have several.
 #[tauri::command]
-pub fn mics() -> Vec<String> {
-    names(CAPTURE_KEY, "{a45c254e-df1c-4efd-8020-67d146a850e0},2")
+pub fn mics() -> Vec<Device> {
+    devices(CAPTURE_KEY, SOCKET, DEVICE)
 }
 
 /// What a device is called and what its socket is called, from its Windows id.
 pub fn device_names(capture: bool, id: &str) -> Option<(String, String)> {
     let key = format!(r"{}\{}\Properties", if capture { CAPTURE_KEY } else { RENDER_KEY }, id.rsplit('.').next()?);
     let key = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(key, KEY_READ | KEY_WOW64_64KEY).ok()?;
-    Some((key.get_value("{b3f8fa53-0004-438e-9003-51a46e139bfc},6").ok()?, key.get_value("{a45c254e-df1c-4efd-8020-67d146a850e0},2").ok()?))
+    Some((key.get_value(DEVICE).ok()?, key.get_value(SOCKET).ok()?))
 }
 
 /// The ASIO drivers on this computer: name and class id.
@@ -151,7 +166,7 @@ pub fn asio_drivers() -> Vec<(String, String)> {
     key.enum_keys().flatten().filter_map(|name| Some((name.clone(), key.open_subkey_with_flags(&name, flags).ok()?.get_value("CLSID").ok()?))).collect()
 }
 
-fn names(root: &str, name: &str) -> Vec<String> {
+fn devices(root: &str, name: &str, detail: &str) -> Vec<Device> {
     let flags = KEY_READ | KEY_WOW64_64KEY;
     let Ok(devices) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(root, flags) else {
         return vec![];
@@ -167,7 +182,8 @@ fn names(root: &str, name: &str) -> Vec<String> {
             if !registered(&device) {
                 return None;
             }
-            device.open_subkey_with_flags("Properties", flags).ok()?.get_value(name).ok()
+            let properties = device.open_subkey_with_flags("Properties", flags).ok()?;
+            Some(Device { name: properties.get_value(name).ok()?, detail: properties.get_value(detail).unwrap_or_default(), id })
         })
         .collect()
 }
@@ -243,6 +259,13 @@ mod tests {
         assert!(!dir.join("config.yedek-2.txt").exists());
         assert!(fs::read_to_string(dir.join("config.txt")).unwrap().ends_with("-2 dB"));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn knows_the_chosen_device() {
+        let id = "{0.0.1.00000000}.{b78ca148-2231-4561-84ed-f40b61f85ba7}";
+        assert!(is_chosen(id, None) && is_chosen(id, Some("{B78CA148-2231-4561-84ed-f40b61f85ba7}")));
+        assert!(!is_chosen(id, Some("{568757db-0301-48a5-a1cd-9c3d5d3a9e28}")) && !is_chosen(id, Some("")));
     }
 
     #[test]

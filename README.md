@@ -4,7 +4,7 @@ Windows için sade bir kulaklık EQ programı. Kulaklığını seçersin, EQ ark
 
 *A simple headphone EQ for Windows on top of Equalizer APO, with presets for about 6,000 headphones. The interface is available in English and Turkish.*
 
-Mikrofonuna da efekt ekleyebilir: gate, EQ, compressor, delay, reverb, autotune ve daha fazlası. *It can also put effects on your microphone: gate, EQ, compressor, delay, reverb, autotune and more.*
+Mikrofonuna da efekt ekleyebilir: gate, EQ, compressor, delay, reverb, autotune ve daha fazlası. Gitar için amfi, pedallar ve akort aleti de var. *It can also put effects on your microphone: gate, EQ, compressor, delay, reverb, autotune and more, plus an amp, pedals and a tuner for guitar.*
 
 ## Kurulum / Install
 

@@ -126,10 +126,12 @@ function write(comments, profile, preamp) {
 // The first line is how store.rs recognises its own file, so it keeps the app's first name.
 export function render(st, plugin) {
   const { profile, preamp } = output(st), head = ["HD600-EQ", "Bu dosyayi Javelin EQ yazar, elle degistirme"];
-  if (!st.mic) return write(head, profile, preamp);
+  if (!st.mic) return write(head, profile, preamp).replace("Preamp", st.outDevice ? `Device: ${st.outDevice}\r\nPreamp` : "Preamp");
+  // One device out of several: `Device` hides everything after it from the others, up to the next one, the Else as well.
+  const only = (id, lines) => (id && lines.length ? [`Device: ${id}`, ...lines, "Device: all"] : lines);
   // Without this the headphone's EQ would also run on a microphone.
-  const mic = ['If: stage == "capture"', ...micLines(st.mic, plugin), "Else:"].map((l) => l + "\r\n").join("");
-  return write(head, { bands: [] }, 0).replace(/Preamp.*\r\n$/, "") + mic + write([], profile, preamp) + "EndIf:\r\n";
+  const mic = ['If: stage == "capture"', ...only(st.micDevice, micLines(st.mic, plugin)), "Else:"].map((l) => l + "\r\n").join("");
+  return write(head, { bands: [] }, 0).replace(/Preamp.*\r\n$/, "") + mic + only(st.outDevice, [write([], profile, preamp).slice(0, -2)]).map((l) => l + "\r\n").join("") + "EndIf:\r\n";
 }
 // One profile as text, for the clipboard. "Metinden al" reads it back.
 export const text = (phone, p) => write([[phoneTitle(phone), p.name, p.source].filter(Boolean).join(" - ")], p, p.builtin ? ceiling(p) : p.preamp);

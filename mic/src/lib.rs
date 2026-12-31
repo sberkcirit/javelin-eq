@@ -3,6 +3,7 @@
 
 pub mod chain;
 pub mod dsp;
+pub mod guitar;
 pub mod levels;
 pub mod pitch;
 
@@ -113,7 +114,7 @@ unsafe extern "C" fn process(e: *mut Effect, input: *mut *mut f32, output: *mut 
             *o[1].add(k) = y;
         }
         let mut tops = std::mem::take(&mut chain.tops);
-        tops.late = chain.late();
+        (tops.late, tops.notes) = (chain.late(), chain.notes());
         if let Some(levels) = &p.levels {
             levels.add(&tops);
         }

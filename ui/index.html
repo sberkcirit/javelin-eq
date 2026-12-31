@@ -147,12 +147,23 @@
           <li>Kendini dinle, ses kartının ASIO sürücüsünü kullanıyor. Sesin kulağına neredeyse anında geliyor.</li>
           <li>AKG’nin logosu güncellendi.</li>
           <li>Kendini dinle’nin tamponu Ayarlar’dan seçilebiliyor.</li>
+          <li>Gitar efektleri eklendi: amfi, kabin, overdrive, distortion, fuzz, wah, oktav, phaser, flanger, tremolo ve akort aleti.</li>
+          <li>Beş hazır gitar sesi eklendi: Temiz gitar, Blues, Rock, Metal ve Ambiyans. + düğmesinde.</li>
+          <li>Profilleri tutup sürükleyerek sıralayabilirsin.</li>
+          <li>Üstteki mikrofon adına tıklayınca ekli mikrofonlar listeleniyor, efektlerin hangisinde çalışacağını oradan seçiyorsun. Ses çıkışı için aynısı Ayarlar’da.</li>
+          <li>Ctrl+Z ile son değişikliği geri al, Ctrl+Y ile yeniden yap.</li>
+          <li>Profilleri kilitleyebilirsin: sağ tıkla, Kilitle’yi seç. Kilitli profil yanlışlıkla değişmez.</li>
+          <li>Üç yeni mikrofon efekti: Multiband, Bozma ve Ses seviyesi.</li>
+          <li>EQ’da Low cut ve High cut da eklenip silinebilen noktalar oldu. Türlerin yanında şekilleri çiziyor.</li>
+          <li>Profil kutuları ve Efekt ekle menüsü yenilendi. Yeni profil, + düğmesinden boş ya da hazır bir sesle açılıyor.</li>
+          <li>Gate ve Compressor görseli daha akıcı.</li>
+          <li>Mikrofona beş hazır ses eklendi: Temiz, Yayıncı, Radyo, Robot ve Kalın ses.</li>
+          <li>Mikrofon profilinin adını değiştirmek için karta çift tıkla.</li>
           <li>Kendini dinle, Kulaklık sayfasına geçince de açık kalıyor.</li>
           <li>Kulaklık ve Mikrofon arasındaki geçiş ikonlu bir düğme oldu. Neresine basarsan bas öbürüne geçer.</li>
           <li>Mikrofona EQ 5 ve EQ 8 eklendi. Grafikte sol tık nokta ekler, sağ tık siler. Noktaları her yöne sürükleyebilir, fare tekerleğiyle Q’yu ayarlayabilirsin.</li>
           <li>Mikrofon ekranının altında efektlerin eklediği gecikme yazıyor.</li>
           <li>Giriş 1 ve 2’ye ayrı efektler verebilirsin: Mikrofon girişi’nden “1 ve 2 ayrı”yı seç.</li>
-          <li>Mikrofon profilleri kart oldu: altlarında hangi efektlerin açık olduğu yazıyor.</li>
         </ul>
       </article>
       <article>
@@ -247,11 +258,14 @@
   </form>
 </dialog>
 <div id="effectMenu" class="menu" popover></div>
-<div id="profileMenu" class="menu" popover><button>Adını değiştir</button><button>Kopyasını oluştur</button><button class="danger">Sil</button></div>
+<div id="presetMenu" class="menu" popover></div>
+<div id="deviceMenu" class="menu" popover></div>
+<div id="shapeMenu" class="menu" popover></div>
+<div id="profileMenu" class="menu" popover><button>Adını değiştir</button><button>Kopyasını oluştur</button><button>Kilitle</button><button class="danger">Sil</button></div>
 <div id="createMenu" class="menu" popover>
   <button id="createEmpty">Boş profil</button>
   <button id="createText">Metinden al</button>
 </div>
-<div id="menu" class="menu" popover><button></button><button>İncele</button></div>
+<div id="menu" class="menu" popover><button></button><button>İncele</button><button>Kilitle</button></div>
 </body>
 </html>

@@ -96,7 +96,7 @@ impl Detector {
 
 /// Reads the voice faster or slower than it comes in. To stay close to it, the reading point now and
 /// then jumps by whole repeats of the voice, which are not heard.
-struct Shifter {
+pub struct Shifter {
     line: Line,
     back: f32,
     old: f32,
@@ -106,12 +106,12 @@ struct Shifter {
     far: f32,
 }
 impl Shifter {
-    fn new(rate: f32) -> Self {
+    pub fn new(rate: f32) -> Self {
         let fade = 0.005 * rate;
         Self { line: Line::new(0.08 * rate), back: fade * 1.1 + 4.0, old: 0.0, fade: 0.0, step: 1.0 / fade, near: fade * 1.1 + 4.0, far: 0.06 * rate }
     }
     #[inline]
-    fn run(&mut self, x: f32, ratio: f32, period: f32) -> f32 {
+    pub fn run(&mut self, x: f32, ratio: f32, period: f32) -> f32 {
         self.line.push(x);
         self.back += 1.0 - ratio;
         self.old += 1.0 - ratio;

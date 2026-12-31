@@ -22,7 +22,7 @@ extern "system" {
 }
 
 /// Another name whenever `Shared` changes: an older plug-in may still have the old one open.
-pub const FILE: &str = "javelin-mic-levels-3.bin";
+pub const FILE: &str = "javelin-mic-levels-4.bin";
 /// As many effects as the window lets you add for one input (MOST in ui/mic.js).
 pub const LIST: usize = 16;
 pub const STAGES: usize = 2 * LIST;
@@ -33,15 +33,17 @@ pub const STAGES: usize = 2 * LIST;
 struct Shared {
     beat: AtomicU32,
     late: AtomicU32,
+    notes: [AtomicU32; 2],
     ends: [AtomicU32; 2],
     stages: [[AtomicU32; 2]; STAGES],
 }
 const SIZE: usize = size_of::<Shared>();
 
-/// Before and after: all the effects, then each one. And how many ms the voice is late.
+/// Before and after: all the effects, then each one. How many ms the voice is late, and the notes the tuners hear in Hz.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Tops {
     pub late: f32,
+    pub notes: [f32; 2],
     pub ends: [f32; 2],
     pub stages: [[f32; 2]; STAGES],
 }
@@ -104,14 +106,15 @@ impl Levels {
         s.ends.iter().zip(tops.ends).for_each(|(to, x)| top(to, x));
         s.stages.iter().flatten().zip(tops.stages.iter().flatten()).for_each(|(to, x)| top(to, *x));
         s.late.store(tops.late.to_bits(), Relaxed);
+        s.notes.iter().zip(tops.notes).for_each(|(to, hz)| to.store(hz.to_bits(), Relaxed));
         s.beat.fetch_add(1, Relaxed);
     }
     /// What came in since the last time, and a number that moves while the plug-in runs.
     pub fn take(&self) -> (u32, Tops) {
         let s = self.shared();
         let get = |from: &AtomicU32| Some(f32::from_bits(from.swap(0, Relaxed))).filter(|x| x.is_finite()).unwrap_or(0.0);
-        let late = Some(f32::from_bits(s.late.load(Relaxed))).filter(|x| x.is_finite()).unwrap_or(0.0);
-        let tops = Tops { late, ends: [get(&s.ends[0]), get(&s.ends[1])], stages: std::array::from_fn(|i| [get(&s.stages[i][0]), get(&s.stages[i][1])]) };
+        let now = |from: &AtomicU32| Some(f32::from_bits(from.load(Relaxed))).filter(|x| x.is_finite()).unwrap_or(0.0);
+        let tops = Tops { late: now(&s.late), notes: [now(&s.notes[0]), now(&s.notes[1])], ends: [get(&s.ends[0]), get(&s.ends[1])], stages: std::array::from_fn(|i| [get(&s.stages[i][0]), get(&s.stages[i][1])]) };
         (s.beat.load(Relaxed), tops)
     }
 }
