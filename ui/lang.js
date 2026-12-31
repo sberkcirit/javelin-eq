@@ -2,6 +2,7 @@
 // test/lang.test.mjs fails if a text in index.html or app.js is missing here.
 export const EN = {
   // microphone
+  "Siyah": "Black", "Siyah · Yeşil mor": "Black · Green and purple", "Siyah tema eklendi. Çizgileri yeşil, mor ve beyaz.": "Added a black theme with green, purple and white lines.",
   "Gitar efektleri eklendi: amfi, kabin, overdrive, distortion, fuzz, wah, oktav, phaser, flanger, tremolo ve akort aleti.": "Added guitar effects: amp, cabinet, overdrive, distortion, fuzz, wah, octave, phaser, flanger, tremolo and a tuner.",
   "Beş hazır gitar sesi eklendi: Temiz gitar, Blues, Rock, Metal ve Ambiyans. + düğmesinde.": "Added five ready-made guitar sounds: Clean guitar, Blues, Rock, Metal and Ambience. They are under the + button.",
   "Profilleri tutup sürükleyerek sıralayabilirsin.": "Drag profiles to change their order.",
