@@ -60,8 +60,8 @@ fn works_through_the_plugin_interface() {
             let (now, tops) = shared.take();
             assert_eq!(now, beat.wrapping_add(100));
             beat = now;
-            assert!((1.4..1.7).contains(&tops.late), "{tops:?}");
-            assert!((tops.ends[0] - 0.316).abs() < 0.01 && tops.ends[1] > 0.0, "{tops:?}");
+            assert!((1.4..1.7).contains(&tops.late[0]), "{tops:?}");
+            assert!((tops.ends[0][0] - 0.316).abs() < 0.01 && tops.ends[0][1] > 0.0, "{tops:?}");
             if settings.starts_with("comp") {
                 assert!((tops.stages[0][0] - 0.316).abs() < 0.01 && tops.stages[1] == [0.0; 2], "{tops:?}");
             }

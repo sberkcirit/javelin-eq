@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as eq from "../ui/eq.js";
 import { Steps } from "../ui/steps.js";
-import { FX, GUITARS, arrange, noteOf, add, bands, choose, SPLIT, MOST, decay, duplicate, effect, initialMic, keep, live, cuts, LOW_CUT, SHAPES, GROUPS, ICONS, move, number, band, count, upgrade, remove, setLock, inUse, snapshot, goTo, rename, render, saveAs, PRESETS, usePreset, setInput, setSide, side, stage, settings } from "../ui/mic.js";
+import { FX, GUITARS, arrange, noteOf, add, bands, choose, MOST, decay, duplicate, effect, initialMic, keep, cuts, LOW_CUT, SHAPES, GROUPS, ICONS, move, number, band, count, upgrade, remove, setLock, inUse, snapshot, goTo, rename, render, saveAs, PRESETS, usePreset, setInput, stage, settings, PEDALS, BOTH, initialGuitar, setGuitarInput, setOn } from "../ui/mic.js";
 
 test("the settings are written the way the plug-in reads them", () => {
   assert.equal(settings(initialMic(true)), "input 3\ngate -50\neq 0\ncomp -26 3 5");
@@ -67,27 +67,44 @@ test("profiles keep their own effects", () => {
   assert.deepEqual([mic.profile, mic.fx.length, mic.profiles.length], [null, 4, 0]); // after the last one the effects stay
   assert.equal(new Set(saveAs(saveAs(mic, "a"), "b").profiles.map((p) => p.id)).size, 2);
 });
-test("each input can have effects of its own", () => {
-  let mic = setInput(saveAs(initialMic(true), "Ses"), SPLIT);
-  assert.equal(settings(mic), "input 1\ngate -50\neq 0\ncomp -26 3 5\ninput 2\ngate -50\neq 0\ncomp -26 3 5");
-  assert.notEqual(mic.fx2[0], mic.fx[0]);
-  mic = setSide(mic, true, add({ ...side(mic, true), fx: [] }, "robot").fx);
-  assert.match(settings(mic), /comp -26 3 5\ninput 2\nrobot 110 1$/);
-  assert.deepEqual([stage(mic, mic.fx[1]), stage(mic, mic.fx2[0]), stage({ ...mic, on: false }, mic.fx2[0])], [1, MOST, -1]);
-  mic = saveAs(mic, "İki"); // both lists belong to the profile
-  mic = setSide(mic, true, []);
-  mic = choose(mic, "m1");
-  assert.equal(mic.fx2[0].type, "robot");
-  mic = choose(mic, "m2");
-  assert.deepEqual(mic.fx2, []);
-  mic.profiles.push({ id: "m9", name: "Eski", fx: [effect("warm")] }); // from before there were two
-  assert.equal(settings(choose(mic, "m9")), "input 1\nwarm 0.3\ninput 2\nwarm 0.3");
-  assert.equal(settings(setInput(mic, 1)), "input 1\ngate -50\neq 0\ncomp -26 3 5");
-  assert.equal(setInput(setInput(mic, 1), SPLIT).fx2.length, 0); // the second list is not lost
-  assert.equal(live({ ...mic, on: false }), "input 1\ninput 2");
-  assert.equal(render({ ...mic, fx: [], fx2: [] }, "a.dll").length, 0);
-  assert.equal(render({ ...mic, fx: [], fx2: [effect("gate")] }, "a.dll").length, 1);
-  assert.equal(render({ ...mic, input: 3, fx: [], fx2: [effect("gate")] }, "a.dll").length, 0);
+test("the guitar and the microphone each have their own input", () => {
+  let two = { mic: saveAs(initialMic(true), "Ses") };
+  const plain = settings(two.mic), says = (o = two, tuning) => settings(o.mic, o.guitar, tuning).split(/\n(?=input)/);
+  two.guitar = initialGuitar(two.mic, (n) => n + "!");
+  assert.deepEqual([two.guitar.profiles.length, two.guitar.profiles[0].name, inUse(two.guitar).name], [GUITARS.length, "Temiz gitar!", "Temiz gitar!"]);
+  // Looking at its page changes nothing for the others: it is not heard before it was switched on.
+  assert.deepEqual([says()[0], says()[1]], [plain, "input 1\nmute"]);
+  assert.equal(render({ ...two.mic, on: false }, "a.dll", two.guitar).length, 0);
+  two = setOn(two, true);
+  assert.deepEqual([two.guitar.input, two.mic.input, says()[0]], [1, 2, plain.replace("input 3", "input 2 0.5")]); // half of both is what it was
+  assert.match(says()[1], /^input 1\ncomp -26 3 8\namp 0 0\.2 .*\ncab 0 0\.2\ntrem 4\.5 0\.2\nspring 0\.45 0\.22$/);
+  assert.equal(says(setOn(two, false))[1], "input 1"); // off is the plain guitar, muted is nothing
+  assert.match(says({ ...two, guitar: { ...two.guitar, mute: true } })[1], /spring .*\nmute$/);
+  assert.match(says({ ...two, mic: { ...two.mic, mute: true } })[0], /comp .*\nmute$/);
+  assert.deepEqual(says(two, true), [says()[0], "input 1\ntuner\nmute"]);
+  assert.deepEqual([render({ ...two.mic, on: false }, "a.dll", two.guitar).length, render({ ...two.mic, on: false }, "a.dll").length, render({ ...two.mic, on: false, mute: true }, "a.dll").length], [1, 0, 1]);
+  assert.deepEqual([setGuitarInput(two, 2)].map((o) => [o.mic.input, o.guitar.input, o.mic.half]), [[1, 2, true]]);
+  assert.deepEqual([setInput(two, 1)].map((o) => [o.mic.input, o.guitar.input]), [[1, 2]]);
+  const both = setInput(two, BOTH); // a microphone on both leaves no room for a guitar
+  assert.deepEqual([both.mic.half, both.guitar.on, both.guitar.started, settings(both.mic)], [undefined, false, false, plain]);
+  assert.equal(setInput({ mic: { ...initialMic(true), input: 1 } }, 2).mic.half, undefined);
+  assert.deepEqual([stage(two.guitar, two.guitar.fx[1], true), stage(two.mic, two.mic.fx[1]), stage(both.guitar, two.guitar.fx[1], true)], [MOST + 1, 1, -1]);
+  assert.equal(initialGuitar({ input: 1 }).input, 2);
+});
+test("a guitar from before has its own page now and sounds the same", () => {
+  const voice = [effect("gate"), effect("comp")], amp = [effect("amp"), { ...effect("cab"), v: [2] }], as = (o) => settings(o.mic, o.guitar);
+  const old = (fx, fx2, input = 4) => ({ mic: { on: true, input, fx, fx2, profile: "m1", profiles: [{ id: "m1", name: "a", fx, fx2 }, { id: "m2", name: "b", fx: voice }] } });
+  const was = "gate -50\ncomp -26 3 5", played = "amp 1 0.5 0.5 0.5 0.5\ncab 2 0.3";
+  assert.equal(as(upgrade(old(voice, amp))), `input 1\n${was}\ninput 2\n${played}`);
+  const turned = upgrade(old(amp, voice));
+  assert.equal(as(turned), `input 2\n${was}\ninput 1\n${played}`);
+  assert.deepEqual([turned.mic.profiles[0].fx.length, turned.guitar.profiles.map((p) => p.name).join(), turned.guitar.profile, "fx2" in turned.mic, "fx2" in turned.mic.profiles[0]], [2, "a,b", "m1", false, false]);
+  assert.equal(as(upgrade({ mic: { on: false, input: 4, fx: voice, fx2: amp } })), "input 1\ninput 2");
+  const same = upgrade(old(voice, structuredClone(voice), 3)); // never apart: nothing to move
+  assert.deepEqual([same.guitar, settings(same.mic), "fx2" in same.mic], [undefined, "input 3\n" + was, false]);
+  const kept = upgrade(old(voice, amp, 3)); // another list that was not in use is kept, unheard
+  assert.deepEqual([kept.guitar.profiles.map((p) => p.name).join(), !!kept.guitar.started, settings(kept.mic)], ["a", false, "input 3\n" + was]);
+  for (const o of [turned, kept]) assert.deepEqual(upgrade(structuredClone(o)), structuredClone(o));
 });
 test("pictures follow the plug-in", () => {
   const dsp = readFileSync(new URL("../mic/src/dsp.rs", import.meta.url), "utf8");
@@ -107,10 +124,8 @@ test("pictures follow the plug-in", () => {
   assert.deepEqual([...mic.fx, effect("robot")].map((x) => stage(mic, x)), [-1, 0, 1, -1]);
   assert.equal(stage({ ...mic, on: false }, mic.fx[1]), -1);
 });
-test("hearing yourself follows the switch", () => {
-  const mic = initialMic(true);
-  assert.equal(live(mic), settings(mic));
-  assert.equal(live({ ...mic, on: false }), "input 3");
+test("everything off leaves the voice as it is", () => {
+  assert.equal(settings({ ...initialMic(true), on: false }), "input 3");
 });
 test("the headphone's EQ and the microphone's effects stay apart", () => {
   const row = JSON.parse(readFileSync(new URL("../ui/opra.json", import.meta.url))).find((r) => r[0] === eq.HD600);
@@ -132,12 +147,12 @@ test("an EQ holds as many points as its name says", () => {
 });
 test("an EQ from before sounds the same", () => {
   const old = { type: "eq", on: true, v: [90, -1.5, -1.5, 2.5] }, five = { type: "eq5", on: true, v: [80, 100, 0, 0.71, 300, 2, 1, 1000, 0, 1, 3500, 0, 1, 9000, 3, 0.71] };
-  const mic = upgrade({ on: true, input: 3, fx: [old, effect("gate"), five], profiles: [{ id: "m1", name: "a", fx: [old] }] });
+  const { mic } = upgrade({ mic: { on: true, input: 3, fx: [old, effect("gate"), five], profiles: [{ id: "m1", name: "a", fx: [old] }] } });
   assert.equal(settings(mic), "input 3\neq 0 3 90 0 0.707 1 180 -1.5 0.707 0 1000 -1.5 0.6 2 5000 2.5 0.707\ngate -50\neq 0 3 80 0 0.707 0 300 2 1 2 9000 3 0.71");
   assert.equal(count(mic.profiles[0].fx[0].v), 4);
-  assert.deepEqual(upgrade(mic), mic);
+  assert.deepEqual(upgrade({ mic }).mic, mic);
   const eight = { type: "eq8", on: true, v: [0, ...Array.from({ length: 6 }, () => [0, 500, 1, 1]).flat()] }; // as long as an old one, but new
-  assert.deepEqual(upgrade({ on: true, input: 3, fx: [eight] }).fx[0], eight);
+  assert.deepEqual(upgrade({ mic: { on: true, input: 3, fx: [eight] } }).mic.fx[0], eight);
 });
 test("a ready-made voice is a new profile and leaves the others alone", () => {
   const tests = readFileSync(new URL("../mic/tests/effects.rs", import.meta.url), "utf8"), mine = saveAs(add(initialMic(true), "robot"), "Ses");
@@ -147,14 +162,16 @@ test("a ready-made voice is a new profile and leaves the others alone", () => {
     assert.deepEqual(choose(mic, "m1").fx, mine.fx);
     const plain = settings(mic).split("\n").slice(1);
     assert.ok(tests.includes(JSON.stringify(plain.join("\n"))), p.name); // tried on a voice there, and nothing was out of range
-    // With inputs apart only the one shown gets it.
-    const own = settings(mine).split("\n").slice(1), apart = (second) => settings(usePreset(setInput(mine, SPLIT), p, p.name, second));
-    assert.equal(apart(false), ["input 1", ...plain, "input 2", ...own].join("\n"));
-    assert.equal(apart(true), ["input 1", ...own, "input 2", ...plain].join("\n"));
   }
 });
 test("every effect is offered once and has a picture", () => {
-  assert.deepEqual(GROUPS.flatMap(([, types]) => types).sort(), Object.keys(FX).sort());
+  // On the page it belongs to; the tuner has a button of its own.
+  const offered = [GROUPS, PEDALS].map((g) => g.flatMap(([, types]) => types));
+  for (const types of offered) assert.equal(new Set(types).size, types.length);
+  assert.deepEqual([...new Set([...offered.flat(), "tuner"])].sort(), Object.keys(FX).sort());
+  // A pedal goes before the amp and an echo after the cabinet.
+  const chain = ["cab", "amp", "delay", "over", "comp", "boost"].reduce((m, x) => add(m, x, null, true), { fx: [] });
+  assert.deepEqual(chain.fx.map((f) => f.type), ["comp", "boost", "over", "amp", "cab", "delay"]);
   assert.deepEqual(Object.keys(ICONS).sort(), Object.keys(FX).sort());
 });
 test("a locked profile stays as it is", () => {
@@ -188,9 +205,9 @@ test("undo and redo", () => {
   while (go(-1));
   assert.deepEqual([types(), inUse(mic).lock], [locked, true]);
 });
-test("an empty profile is empty on both inputs", () => {
-  const mic = usePreset(setInput(saveAs(initialMic(true), "a"), SPLIT), { fx: [] }, "b", true);
-  assert.deepEqual([mic.fx, mic.fx2, mic.profiles.length], [[], [], 2]);
+test("a new empty profile", () => {
+  const mic = usePreset(saveAs(initialMic(true), "a"), { fx: [] }, "b");
+  assert.deepEqual([mic.fx, mic.profiles.length], [[], 2]);
 });
 test("profiles can be put in another order, locked ones too", () => {
   let mic = setLock(saveAs(saveAs(saveAs(initialMic(true), "a"), "b"), "c"), "m1", true);

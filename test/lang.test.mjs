@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as eq from "../ui/eq.js";
-import { FX, GROUPS, GUITARS, PRESETS, SHAPES } from "../ui/mic.js";
+import { FX, GROUPS, PEDALS, GUITARS, PRESETS, SHAPES } from "../ui/mic.js";
 import { EN, setLang, t, tError, profileName } from "../ui/lang.js";
 const read = (f) => readFileSync(new URL("../" + f, import.meta.url), "utf8");
 const missing = (list) => [...new Set(list)].filter((s) => !(s in EN));
@@ -21,7 +21,7 @@ test("every text in the code has an English version", () => {
   const js = read("ui/app.js").replace(/^\s*\/\/.*$/gm, "").replace(/ \/\/ .*$/gm, "");
   const used = [...js.matchAll(/\bt\("([^"]+)"/g)].map((m) => m[1]);
   const strings = [...js.matchAll(/"([^"\n]*)"/g)].map((m) => m[1]).filter((s) => TURKISH.test(s));
-  assert.deepEqual(missing([...used, ...strings, ...Object.values(eq.TYPES), ...Object.values(FX).flatMap((f) => [f.name, ...f.set.flatMap((s) => [s.name, ...(s.options ?? [])])]), ...GROUPS.map(([g]) => g), ...SHAPES.map((s) => s.name), ...[...PRESETS, ...GUITARS].flatMap((p) => [p.name, p.note])]), []);
+  assert.deepEqual(missing([...used, ...strings, ...Object.values(eq.TYPES), ...Object.values(FX).flatMap((f) => [f.name, ...f.set.flatMap((s) => [s.name, ...(s.options ?? [])])]), ...[...GROUPS, ...PEDALS].map(([g]) => g), ...SHAPES.map((s) => s.name), ...[...PRESETS, ...GUITARS].flatMap((p) => [p.name, p.note])]), []);
   assert.deepEqual([...js.matchAll(/`[^`]*`/g)].map((m) => m[0]).filter((s) => TURKISH.test(s.replace(/"[^"]*"/g, ""))), []);
   const rust = ["store", "autostart", "update", "mic"].map((f) => read(`src/${f}.rs`)).join("").replace(/^\s*\/\/.*$/gm, "");
   const errors = [...rust.matchAll(/"([^"\n]*)"/g)].map((m) => m[1].replace(/: (HTTP )?\{\w*\}$/, "")).filter((s) => TURKISH.test(s));

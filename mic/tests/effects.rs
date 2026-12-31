@@ -3,7 +3,7 @@ use std::f32::consts::PI;
 
 const RATE: f32 = 48000.0;
 const ALL: &str = "gate -50\ntune 1 0\npitch -3\neq 80 1 180 3 0.707 0 1000 -2 0.6 2 5000 4 0.707\ndeess 0.6\ncomp -24 4 6\nmulti 0.4 0.4 0.4 4\nwarm 0.5\ndist 1 0.3\nvol -3\nrobot 110 0.4\nchorus 0.5\ndelay 300 0.5 0.4\nreverb 0.6 0.4";
-const GUITAR: &str = "tuner\nwah 0.5 0.8\noctave 0.5\nover 0.4 0.5\nhard 0.5 0.5\nfuzz 0.5 0.5\namp 2 0.5 0.5 0.5 0.5\ncab 2\nphaser 0.5 0.6\nflanger 0.3 0.5\ntrem 5 0.6";
+const GUITAR: &str = "tuner\nwah 0.5 0.8\noctave 0.5\nover 0.4 0.5\nhard 0.5 0.5\nfuzz 0.5 0.5\namp 2 0.5 0.5 0.5 0.5\ncab 2 0.4\nboost 0.5\nspring 0.5 0.4\nphaser 0.5 0.6\nflanger 0.3 0.5\ntrem 5 0.6";
 
 struct Rng(u64);
 impl Rng {
@@ -193,7 +193,7 @@ fn levels_stay_sensible() {
 #[test]
 fn survives_anything() {
     let mut r = Rng(11);
-    let names = ["gate", "eq", "deess", "comp", "warm", "multi", "dist", "vol", "tune", "pitch", "robot", "chorus", "delay", "reverb", "input", "what", "", "tuner", "wah", "octave", "over", "hard", "fuzz", "amp", "cab", "trem", "phaser", "flanger"];
+    let names = ["gate", "eq", "deess", "comp", "warm", "multi", "dist", "vol", "tune", "pitch", "robot", "chorus", "delay", "reverb", "input", "what", "", "tuner", "wah", "octave", "over", "hard", "fuzz", "amp", "cab", "trem", "phaser", "flanger", "boost", "spring", "mute"];
     let odd = ["nan", "inf", "-inf", "1e30", "-1e30", "", "x", "0", "1", "-1", "100", "0.5", "-20", "12", "24"];
     for round in 0..250 {
         let rate = [8000.0, 16000.0, 44100.0, 48000.0, 96000.0, 192000.0, f32::NAN, 0.0][round % 8];
@@ -269,7 +269,7 @@ fn it_tells_how_late_it_is() {
     let x = voice(|_| 140.0, 0.3, 1.0);
     let late = |settings: &str| {
         let mut c = Chain::new(settings, RATE, true);
-        let all: Vec<f32> = x.iter().map(|v| (c.run(*v, *v), c.late()).1).collect();
+        let all: Vec<f32> = x.iter().map(|v| (c.run(*v, *v), c.late()[0]).1).collect();
         all[24000..].iter().sum::<f32>() / 24000.0
     };
     near(late(""), 1.52, 0.02);
@@ -277,6 +277,7 @@ fn it_tells_how_late_it_is() {
     // As measured in `how_late_and_how_heavy`: the voice fits its own past best there.
     assert!((6.0..14.0).contains(&late("tune 1 0")) && (6.0..14.0).contains(&late("pitch -3")), "{} {}", late("tune 1 0"), late("pitch -3"));
     near(late("input 1\npitch 0\ninput 2\ngate -50"), late("pitch 0"), 0.1);
+    near(late("input 1\ngate -50\ninput 2\npitch 0"), 1.52, 0.02); // each voice has its own
 }
 
 #[test]
@@ -360,13 +361,13 @@ fn the_guitar_effects_are_about_as_loud_as_the_guitar() {
         let x = guitar(&[E, 110.0, 196.0, 329.6], level, 0.6);
         let mut all: Vec<String> = ["over", "hard", "fuzz"].iter().flat_map(|k| ["0 0.5", "0.5 0", "0.5 0.5", "0.5 1", "1 0.5"].map(|v| format!("{k} {v}"))).collect();
         all.extend((0..3).flat_map(|k| [0.0, 0.5, 1.0].map(|d| format!("amp {k} {d} 0.5 0.5 0.5"))));
-        all.extend(["cab 0", "cab 1", "cab 2", "wah 0 1", "wah 0.5 1", "wah 1 1", "octave 1", "trem 5 1", "phaser 0.5 1", "flanger 0.3 1"].map(String::from));
+        all.extend(["cab 0", "cab 1", "cab 2", "cab 0 0", "cab 0 1", "cab 1 0", "cab 1 1", "cab 2 0", "cab 2 1", "spring 0 0.3", "spring 0.5 0.3", "spring 1 0.3", "wah 0 1", "wah 0.5 1", "wah 1 1", "octave 1", "trem 5 1", "phaser 0.5 1", "flanger 0.3 1"].map(String::from));
         for s in all {
             let y = run(&s, &x);
             let change = db(rms(&y) / rms(&x));
             println!("{level} {s}: {change:+.1} dB, mean {:.4}", y.iter().sum::<f32>() / y.len() as f32);
             // Clipping evens the levels out: soft playing gets louder, hard playing softer.
-            let near = if s.starts_with("cab") || s.starts_with("trem") || s.starts_with("ph") || s.starts_with("fl") || s.starts_with("oct") { -8.0..4.0 } else { -12.0..17.0 };
+            let near = if s.starts_with("cab") || s.starts_with("spring") || s.starts_with("trem") || s.starts_with("ph") || s.starts_with("fl") || s.starts_with("oct") { -8.0..4.0 } else { -12.0..17.0 };
             if !near.contains(&change) || y.iter().sum::<f32>().abs() / y.len() as f32 > 0.01 { wrong.push(format!("{level} {s}: {change:.1}")); }
         }
     }
@@ -461,7 +462,7 @@ fn wah_octave_and_the_swaying_ones_move() {
     // Playing harder opens the wah.
     let bright = |level: f32| { let y = run("wah 0.5 1", &sine(1800.0, level, 0.5)); rms(tail(&y)) / level };
     assert!(bright(0.3) > bright(0.01) * 2.0, "{} {}", bright(0.3), bright(0.01));
-    for s in ["octave 1", "phaser 0.5 1", "flanger 0.3 1", "wah 0.5 1", "hard 1 1", "amp 2 1 0.5 0.5 0.5"] {
+    for s in ["octave 1", "phaser 0.5 1", "flanger 0.3 1", "spring 0 1", "wah 0.5 1", "hard 1 1", "amp 2 1 0.5 0.5 0.5"] {
         let mut x = guitar(&[E], 0.3, 0.5);
         x.extend(vec![0.0; 96000]);
         assert!(db(rms(&run(s, &x)[110000..])) < -70.0, "{s}");
@@ -472,11 +473,12 @@ fn wah_octave_and_the_swaying_ones_move() {
 fn the_ready_made_guitars_work() {
     // GUITARS of ui/mic.js, as it hands them over.
     for s in [
-        "comp -26 3 4\namp 0 0.25 0.5 0.45 0.6\ncab 0\nchorus 0.3\nreverb 0.45 0.25",
-        "over 0.3 0.5\namp 1 0.25 0.5 0.6 0.5\ncab 1\nreverb 0.4 0.2",
-        "gate -60\namp 1 0.65 0.5 0.6 0.55\ncab 2\ndelay 350 0.2 0.1\nreverb 0.35 0.12",
-        "gate -55\nover 0.1 0.7\namp 2 0.6 0.6 0.35 0.6\ncab 2",
-        "comp -28 3 5\namp 0 0.2 0.45 0.45 0.6\ncab 1\nchorus 0.4\ndelay 450 0.55 0.45\nreverb 0.9 0.55",
+        "comp -26 3 8\namp 0 0.2 0.5 0.45 0.6\ncab 0 0.2\ntrem 4.5 0.2\nspring 0.45 0.22",
+        "boost 0.45\nover 0.2 0.45\namp 0 0.35 0.5 0.6 0.45\ncab 1 0.35\nspring 0.35 0.12\nreverb 0.85 0.18",
+        "boost 0.3\nover 0.25 0.5\namp 1 0.25 0.5 0.6 0.5\ncab 1 0.3\nspring 0.45 0.2",
+        "gate -70\nboost 0.2\namp 1 0.6 0.5 0.6 0.55\ncab 2 0.3\ndelay 370 0.2 0.1\nreverb 0.5 0.1",
+        "gate -65\nover 0.1 0.7\namp 2 0.6 0.6 0.35 0.6\ncab 2 0.25",
+        "comp -28 3 9\namp 0 0.2 0.45 0.45 0.6\ncab 1 0.3\nchorus 0.25\ndelay 450 0.55 0.4\nreverb 0.9 0.45",
     ] {
         for level in [0.08, 0.25, 0.7] {
             let out = run(s, &guitar(&[E, 110.0, 196.0, 329.6], level, 0.6));
@@ -486,4 +488,64 @@ fn the_ready_made_guitars_work() {
         }
         assert!(rms(tail(&run(s, &vec![0.0; 48000]))) < 1e-4);
     }
+}
+
+#[test]
+fn two_sockets_with_a_level_and_a_mute_each() {
+    let (a, b) = (sine(200.0, 0.2, 0.4), sine(900.0, 0.1, 0.4));
+    let both = |s: &str| {
+        let mut c = Chain::new(s, RATE, true);
+        let y: Vec<f32> = a.iter().zip(&b).map(|(a, b)| c.run(*a, *b)).collect();
+        (y, c.tops.ends)
+    };
+    let alone = both("input 2 0.5").0;
+    near(db(rms(tail(&alone)) / rms(tail(&b))), -6.02, 0.05);
+    // One microphone in one socket sounds the same as when both were mixed.
+    let voice = "gate -50\neq 0 3 90 0 0.71\ncomp -36 1.5 0\ndelay 80 0.29 0.23\nreverb 0.85 0.35";
+    let quiet = vec![0.0; b.len()];
+    let go = |s: String| { let mut c = Chain::new(&s, RATE, true); quiet.iter().zip(&b).map(|(l, r)| c.run(*l, *r)).collect::<Vec<_>>() };
+    assert_eq!(go(format!("input 3\n{voice}")), go(format!("input 2 0.5\n{voice}")));
+    let (y, ends) = both("input 2\nmute\ninput 1\nboost 0");
+    assert!(ends[0] == [0.1, 0.0] || (ends[0][0] - 0.1).abs() < 0.001 && ends[0][1] == 0.0, "{ends:?}");
+    assert!((ends[1][0] - 0.2).abs() < 0.001 && ends[1][1] > 0.1);
+    let only = both("input 1\nboost 0").0;
+    assert!(y.iter().zip(&only).all(|(a, b)| (a - b).abs() < 1e-6));
+    let (y, ends) = both("input 2\nmute\ninput 1\ntuner\nmute");
+    assert!(y.iter().all(|v| *v == 0.0) && ends[1][0] > 0.19);
+    let mut c = Chain::new("input 2\nmute\ninput 1\ntuner\nmute", RATE, true);
+    sine(110.0, 0.2, 0.5).iter().for_each(|v| { c.run(*v, 0.0); });
+    assert!(cents(c.notes()[1], 110.0).abs() < 3.0); // the tuner hears what nobody else does
+}
+
+#[test]
+fn boost_microphone_place_and_spring() {
+    let level = |s: &str, hz: f32| { let x = sine(hz, 0.02, 0.5); db(rms(tail(&run(s, &x))) / rms(tail(&x))) };
+    println!("boost {:.1} {:.1} {:.1}", level("boost 0", 500.0), level("boost 0.5", 500.0), level("boost 1", 500.0));
+    near(level("boost 1", 500.0) - level("boost 0", 500.0), 14.0, 0.5);
+    for k in 0..3 {
+        let at = |edge: f32, hz: f32| level(&format!("cab {k} {edge}"), hz);
+        println!("cab {k}: {}", [60., 100., 200., 400., 800., 1600., 2500., 3500., 5000., 7000., 10000.].map(|hz| format!("{:.0}/{:.0}/{:.0}", at(0.0, hz), at(0.3, hz), at(1.0, hz))).join("  "));
+        assert!(at(0.0, 3500.0) - at(1.0, 3500.0) > 8.0 && (at(0.0, 300.0) - at(1.0, 300.0)).abs() < 6.0);
+        assert!(at(0.0, 10000.0) < -14.0);
+    }
+    // The spring: how long it rings, and that its highs come later than its lows.
+    let mut hit = vec![0.0; 48000 * 5];
+    hit[4800] = 0.5;
+    let ring = |s: &str| {
+        let y = run(s, &hit);
+        let loud: Vec<f32> = y[4800 + 480..].chunks(2400).map(rms).collect();
+        let top = loud[0].max(loud[1]);
+        loud.iter().position(|v| *v < top * 0.001).unwrap_or(loud.len()) as f32 * 0.05
+    };
+    println!("spring rings {:.2} {:.2} {:.2} s", ring("spring 0 1"), ring("spring 0.5 1"), ring("spring 1 1"));
+    assert!(ring("spring 0 1") > 0.5 && ring("spring 0 1") < ring("spring 0.5 1") && ring("spring 0.5 1") < ring("spring 1 1"));
+    let y = run("spring 0.5 1", &hit);
+    let arrives = |hz: f32| {
+        let mut f = [Biquad::new(Shape::LowCut, hz * 0.8, 1.0, RATE), Biquad::new(Shape::HighCut, hz * 1.25, 1.0, RATE)];
+        let z: Vec<f32> = y[4800 + 100..4800 + 1500].iter().map(|v| f.iter_mut().fold(*v, |x, f| f.run(x)).abs()).collect();
+        let (sum, at) = z.iter().enumerate().fold((0.0, 0.0), |(s, a), (i, v)| (s + v * v, a + v * v * i as f32));
+        at / sum / 48.0
+    };
+    println!("arrives after {:.1} ms at 500 Hz, {:.1} ms at 3 kHz", arrives(500.0), arrives(3000.0));
+    assert!(arrives(3000.0) > arrives(500.0) + 1.0);
 }

@@ -10,7 +10,7 @@ const invoke = window.__TAURI__?.core.invoke ?? (async (cmd, args) => {
   const outputs = [{ id: "{o1}", name: "Focusrite USB Audio", detail: "Speakers" }];
   if (cmd === "mics") return [{ id: "{m1}", name: "Analogue 1 + 2", detail: "Focusrite USB Audio" }];
   if (cmd === "mic_plugin") return "demo.dll";
-  if (cmd === "mic_levels") { const x = (0.02 + Math.max(0, Math.sin(Date.now() / 300)) * 0.4) * Math.random(); return { ends: [x, x * 0.8], stages: Array(32).fill([x, x * 0.7]), late: 1.5, notes: [82.9, 82.9] }; }
+  if (cmd === "mic_levels") { const x = (0.02 + Math.max(0, Math.sin(Date.now() / 300)) * 0.4) * Math.random(); return { ends: [[x, x * 0.8], [x * 0.9, x * 0.6]], stages: Array(32).fill([x, x * 0.7]), late: [1.5, 1.5], notes: [82.9, 82.9] }; }
   if (cmd === "outputs") return outputs;
   if (cmd !== "load") return !!args?.on;
   const d = JSON.parse(localStorage.getItem("demo") ?? "null");
@@ -52,6 +52,7 @@ function edited() {
 function save() {
   if (!ready) return;
   if (st.mic) st.mic = mic.keep(st.mic);
+  if (st.guitar) st.guitar = mic.keep(st.guitar);
   record();
   if (listening) invoke("mic_update", heard()).catch(() => {});
   quiet = performance.now() + 500; clip(false);
@@ -63,7 +64,7 @@ async function flush() {
   if (writing || !dirty) return; // the running write picks up newer changes when it ends
   writing = true; dirty = false;
   try {
-    await invoke("apply", { config: eq.render(st, plugin), state: st });
+    await invoke("apply", { config: eq.render(st, plugin, tuning), state: st });
     if (!["undo", "lock"].includes($("notice").dataset.kind)) notice();
   } catch (e) {
     notice(String(e), "Tekrar dene", save, "error");
@@ -90,8 +91,8 @@ function notice(text, action, run, kind = "") {
 }
 
 // --- undo -----------------------------------------------------------------
-// The two pages have steps of their own. A drag is one step, and so is a key held down or a turn of the wheel.
-const steps = { phone: new Steps(), mic: new Steps() };
+// The pages have steps of their own. A drag is one step, and so is a key held down or a turn of the wheel.
+const steps = { phone: new Steps(), mic: new Steps(), guitar: new Steps() };
 let gesture = 0, wheeled = 0;
 const begin = () => { gesture++; };
 addEventListener("pointerdown", begin, true);
@@ -101,17 +102,17 @@ addEventListener("wheel", (e) => { if (e.timeStamp - wheeled > 500) begin(); whe
 const phoneState = () => JSON.stringify({ phone: st.phone, a: st.a, custom: unlocked(st.custom) });
 function record() {
   steps.phone.record(phoneState(), gesture);
-  if (st.mic) steps.mic.record(mic.snapshot(st.mic), gesture);
+  for (const k of ["mic", "guitar"]) if (st[k]) steps[k].record(mic.snapshot(st[k]), gesture);
 }
 function step(by) {
-  const own = steps[page], state = () => (page === "mic" ? mic.snapshot(st.mic) : phoneState()), before = state();
+  const own = steps[page], state = () => (page === "phone" ? phoneState() : mic.snapshot(voice())), before = state();
   let text;
   do { // past what is locked now
     if ((text = own.step(by)) === null) break;
-    if (page === "mic") {
-      const at = shownMic().fx.indexOf(chosen), point = lastPoint.f === chosen ? lastPoint.k : 1;
-      st.mic = mic.goTo(text, st.mic);
-      const same = shownMic().fx[at];
+    if (page !== "phone") {
+      const at = voice().fx.indexOf(chosen), point = lastPoint.f === chosen ? lastPoint.k : 1;
+      st[page] = mic.goTo(text, voice());
+      const same = voice().fx[at];
       if (same && same.type === chosen?.type) { chosen = same; lastPoint = { f: same, k: point }; }
     } else {
       const then = JSON.parse(text);
@@ -123,7 +124,7 @@ function step(by) {
   own.now = state();
   if (state() === before) return;
   dropUndo(); history = [];
-  if (page === "mic") drawMic(); else draw();
+  if (page !== "phone") drawMic(); else draw();
   save();
 }
 addEventListener("keydown", (e) => {
@@ -348,8 +349,10 @@ $("wetBox").addEventListener("wheel", (e) => {
   if (e.deltaY) setWet($("wet").valueAsNumber - Math.sign(e.deltaY));
 }, { passive: false });
 
-// --- the microphone -----------------------------------------------------------
-let page = "phone", mics = [], plugin = null;
+// --- the microphone and the guitar ---------------------------------------------
+// Two pages that work the same way: each has its own effects and profiles, on its own input.
+let page = "phone", mics = [], plugin = null, tuning = false;
+const playing = () => page === "guitar", voice = () => st[playing() ? "guitar" : "mic"];
 // Of the devices Equalizer APO is on, the one that was chosen; all of them while none is.
 const running = (list, id) => (id ? list.filter((d) => d.id === id) : list), ids = (list) => list.map((d) => d.id).join();
 const deviceNames = (list) => list.map((d) => d.name).join(", ");
@@ -374,35 +377,38 @@ async function refreshMics() {
   const before = ids(mics);
   try { mics = await invoke("mics"); } catch { return; }
   if (!st || (!st.mic && !mics.length)) return;
-  try { plugin ??= await invoke("mic_plugin"); } catch (e) { if (page === "mic") notice(String(e), "Tekrar dene", refreshMics, "error"); }
+  try { plugin ??= await invoke("mic_plugin"); } catch (e) { if (page !== "phone") notice(String(e), "Tekrar dene", refreshMics, "error"); }
   const found = before !== ids(mics) && mics.length > 0;
   if (!st.mic) { st.mic = mic.initialMic(false); save(); } // also keeps the headphone's EQ off the microphone
-  else if (found && page === "mic") save();
+  else if (found && page !== "phone") save();
   if (mics.length && $("notice").dataset.kind === "mic") notice();
-  if (page === "mic") { askForMic(); if (before !== ids(mics)) drawMic(); }
+  if (page !== "phone") { askForMic(); if (before !== ids(mics)) drawMic(); }
 }
 function askForMic() {
   if (!mics.length && $("notice").hidden) notice("Efektler henüz bir mikrofona takılı değil. Açılan pencerede mikrofonunu işaretle.", "Mikrofon seç", chooseOutputs, "mic");
 }
 async function showPage(name) {
-  page = name;
-  const on = page === "mic";
+  if (page === name) return;
+  if (tuning) tune(false);
+  page = name; chosen = null; history = []; micShown = [-200, -200]; late = null;
+  const on = page !== "phone";
   $("micBody").hidden = $("micName").hidden = !on;
   document.querySelector(".body").hidden = $("phone").hidden = on;
   for (const b of document.querySelectorAll("[data-page]")) b.setAttribute("aria-pressed", b.dataset.page === page);
   if (!on && $("notice").dataset.kind === "mic") notice();
   if (!st) return;
   if (on) st.mic ??= mic.initialMic(true);
+  if (playing() && !st.guitar) { st.guitar = mic.initialGuitar(st.mic, t); record(); }
   draw();
-  if (on) { await refreshMics(); if (page === "mic") askForMic(); }
+  if (on) { await refreshMics(); if (page !== "phone") askForMic(); }
 }
-for (const b of document.querySelectorAll("[data-page]")) b.onclick = () => showPage(page === "mic" ? "phone" : "mic"); // one switch: the side in use goes to the other too
+for (const b of document.querySelectorAll("[data-page]")) b.onclick = () => showPage(b.dataset.page);
 $("micName").onclick = () => openDevices($("micName"), mics, st?.micDevice, (id) => {
   if (id) st.micDevice = id; else delete st.micDevice;
   history = []; save(); drawMic();
   if (listening) listen(true); // starts again with it
 });
-function setMic(change) { dropUndo(); st.mic = { ...st.mic, ...change }; save(); drawMic(); }
+function setMic(change) { dropUndo(); st[playing() ? "guitar" : "mic"] = { ...voice(), ...change }; save(); drawMic(); }
 const dropUndo = () => { if ($("notice").dataset.kind === "undo") notice(); };
 
 let naming = null; // the effect or the id of the profile being given a name
@@ -426,29 +432,29 @@ function nameInput(name, label, done) {
 const icon = (d, view = "0 0 16 16") => { const s = svg("svg", { viewBox: view, class: "icon", "aria-hidden": "true" }); s.append(svg("path", { d })); return s; };
 const LOCK = "M4.5 7V5a3.5 3.5 0 0 1 7 0v2M3 7h10v6.5H3z";
 // A locked profile says so instead of changing.
-function blocked(p = mic.inUse(st.mic)) {
+function blocked(p = mic.inUse(voice())) {
   if (!p?.lock) return false;
   notice("Bu profil kilitli.", "Kilidi aç", () => setLock(p, false), "lock");
   return true;
 }
-function setLock(p, lock) { setMic(mic.setLock(st.mic, p.id, lock)); }
+function setLock(p, lock) { setMic(mic.setLock(voice(), p.id, lock)); }
 let lastProfile = null;
 function drawMicProfiles() {
-  const m = st.mic, box = $("micProfiles"), ROOM = 7; // pictures that fit in a card
+  const m = voice(), box = $("micProfiles"), ROOM = 7; // pictures that fit in a card
   const chips = mic.profiles(m).map((p) => {
     // The name, and under it what the profile does.
-    const does = mic.used({ ...p, input: m.input }).filter((f) => mic.FX[f.type]), more = does.length > ROOM ? ROOM - 1 : ROOM;
+    const does = p.fx.filter((f) => mic.FX[f.type]), more = does.length > ROOM ? ROOM - 1 : ROOM;
     const pictures = el("span", { className: "does" }, ...does.slice(0, more).map((f) => { const i = icon(mic.ICONS[f.type]); if (!f.on) i.classList.add("off"); return i; }),
       ...does.length > more ? [el("small", { textContent: "+" + (does.length - more) })] : [], ...does.length ? [] : [el("small", { textContent: t("Boş") })]);
     const label = [p.name, ...p.lock ? [t("Kilitli")] : [], does.filter((f) => f.on).map(typeName).join(", ") || t("Efekt yok")].join(", ");
     const chip = naming === p.id
-      ? el("div", { className: "chip" + (p.id === m.profile ? " used" : "") }, nameInput(p.name, t("Profil adı"), (name) => setMic(name ? mic.rename(st.mic, p.id, name) : {})), pictures)
+      ? el("div", { className: "chip" + (p.id === m.profile ? " used" : "") }, nameInput(p.name, t("Profil adı"), (name) => setMic(name ? mic.rename(voice(), p.id, name) : {})), pictures)
       : el("button", { className: "chip" + (p.id === m.profile ? " used" : ""), role: "radio", "aria-checked": p.id === m.profile, "aria-label": label, onclick: () => chooseMicProfile(p.id), ondblclick: () => startNaming(p.id) },
         el("b", { textContent: p.name }), pictures);
     chip.profile = p;
     const menu = el("button", { className: "more", textContent: "⋯", "aria-label": t("Profil menüsü"), onclick: () => { const r = menu.getBoundingClientRect(); openProfileMenu(p, r.left, r.bottom + 4); } });
     const card = el("div", { className: "card" }, chip, ...p.lock ? [icon(LOCK)] : [], ...naming === p.id ? [] : [menu]);
-    if (naming !== p.id) sortable(card, chip, { list: box, across: true, rows: () => [...box.querySelectorAll(".card")], place: (at) => { setMic(mic.arrange(st.mic, p.id, at)); focusAt(box.querySelectorAll(".chip"), at); } });
+    if (naming !== p.id) sortable(card, chip, { list: box, across: true, rows: () => [...box.querySelectorAll(".card")], place: (at) => { setMic(mic.arrange(voice(), p.id, at)); focusAt(box.querySelectorAll(".chip"), at); } });
     return card;
   });
   chips.push(el("button", { id: "newProfile", "aria-label": t("Yeni profil"), popoverTargetElement: $("presetMenu") }, el("i")));
@@ -460,32 +466,32 @@ function drawMicProfiles() {
   lastProfile = m.profile;
 }
 $("micProfiles").addEventListener("wheel", (e) => { if (!e.deltaX) $("micProfiles").scrollLeft += e.deltaY; }, { passive: true });
-function startNaming(what) { if (blocked(mic.profiles(st.mic).find((p) => p.id === what) ?? mic.inUse(st.mic))) return; naming = what; drawMic(); const input = document.querySelector("#micBody .naming"); input?.focus(); input?.select(); }
-const chooseMicProfile = (id) => { if (id !== st.mic.profile) otherEffects((m) => mic.choose(m, id)); };
+function startNaming(what) { if (blocked(mic.profiles(voice()).find((p) => p.id === what) ?? mic.inUse(voice()))) return; naming = what; drawMic(); const input = document.querySelector("#micBody .naming"); input?.focus(); input?.select(); }
+const chooseMicProfile = (id) => { if (id !== voice().profile) otherEffects((m) => mic.choose(m, id)); };
 function otherEffects(change) {
-  const { fx, fx2, profile } = st.mic, had = mic.used(st.mic).length;
-  setMic(change(st.mic));
-  if (!profile && had) notice("Kaydetmediğin efektler değişti.", "Geri al", () => setMic({ fx, fx2, profile: null }), "undo");
+  const { fx, profile } = voice(), had = fx.length;
+  setMic(change(voice()));
+  if (!profile && had) notice("Kaydetmediğin efektler değişti.", "Geri al", () => setMic({ fx, profile: null }), "undo");
 }
 function newName() { // it gets a name by itself, which can be changed later
   let n = 1;
-  while (mic.profiles(st.mic).some((p) => p.name === t("Profil {x}", { x: n }))) n++;
+  while (mic.profiles(voice()).some((p) => p.name === t("Profil {x}", { x: n }))) n++;
   return t("Profil {x}", { x: n });
 }
 $("presetMenu").onbeforetoggle = (e) => {
   if (e.newState !== "open") return;
   const at = $("newProfile").getBoundingClientRect(), box = $("presetMenu");
-  const item = (preset, name, note) => el("button", { onclick: () => { box.hidePopover(); otherEffects((m) => mic.usePreset(m, preset, name, onSecond())); } }, el("b", { textContent: note ? name : t("Boş profil") }), ...note ? [el("small", { textContent: t(note) })] : []);
+  const item = (preset, name, note) => el("button", { onclick: () => { box.hidePopover(); otherEffects((m) => mic.usePreset(m, preset, name)); } }, el("b", { textContent: note ? name : t("Boş profil") }), ...note ? [el("small", { textContent: t(note) })] : []);
   // Effects that belong to no profile would be lost with another one.
-  const save = !mic.inUse(st.mic) && mic.used(st.mic).length ? [el("button", { onclick: () => { box.hidePopover(); setMic(mic.saveAs(st.mic, newName())); } }, el("b", { textContent: t("Şu anki efektleri kaydet") }))] : [];
+  const save = !mic.inUse(voice()) && voice().fx.length ? [el("button", { onclick: () => { box.hidePopover(); setMic(mic.saveAs(voice(), newName())); } }, el("b", { textContent: t("Şu anki efektleri kaydet") }))] : [];
   const group = (name, list) => el("div", { role: "group", "aria-label": t(name) }, el("small", { textContent: t(name) }), ...list.map((p) => item(p, t(p.name), p.note)));
-  box.replaceChildren(...save, item({ fx: [] }, newName()), el("hr"), group("Ses", mic.PRESETS), group("Gitar", mic.GUITARS));
-  box.style.left = Math.max(8, Math.min(at.left, innerWidth - 468)) + "px"; box.style.top = at.bottom + 6 + "px";
+  box.replaceChildren(...save, item({ fx: [] }, newName()), el("hr"), group("Hazır sesler", playing() ? mic.GUITARS : mic.PRESETS));
+  box.style.left = Math.max(8, Math.min(at.left, innerWidth - 288)) + "px"; box.style.top = at.bottom + 6 + "px";
 };
 const profileMenu = $("profileMenu"), [renameButton, duplicateButton, lockButton, deleteButton] = profileMenu.children;
 function openProfileMenu(p, x, y) {
-  openItemMenu(x, y, () => startNaming(p.id), () => setMic(mic.saveAs(mic.choose(st.mic, p.id), p.name)), () => {
-    setMic(mic.remove(st.mic, p.id));
+  openItemMenu(x, y, () => startNaming(p.id), () => setMic(mic.saveAs(mic.choose(voice(), p.id), p.name)), () => {
+    setMic(mic.remove(voice(), p.id));
     notice(() => t("“{x}” silindi.", { x: p.name }), "Geri al", () => step(-1), "undo");
   });
   renameButton.hidden = deleteButton.hidden = !!p.lock; lockButton.hidden = false;
@@ -495,10 +501,10 @@ function openProfileMenu(p, x, y) {
 function openEffectMenu(f, x, y) {
   if (blocked()) return;
   openItemMenu(x, y, () => startNaming(f), () => {
-    const { fx } = mic.duplicate(shownMic(), f);
+    const { fx } = mic.duplicate(voice(), f);
     chosen = fx[fx.indexOf(f) + 1]; history = []; setEffects(fx);
   }, () => removeEffect(f));
-  duplicateButton.hidden = shownMic().fx.length >= mic.MOST;
+  duplicateButton.hidden = voice().fx.length >= mic.MOST;
 }
 function openItemMenu(x, y, ...actions) {
   renameButton.hidden = duplicateButton.hidden = deleteButton.hidden = false; lockButton.hidden = true;
@@ -507,18 +513,19 @@ function openItemMenu(x, y, ...actions) {
   profileMenu.style.left = Math.min(x, innerWidth - profileMenu.offsetWidth - 6) + "px";
   profileMenu.style.top = Math.min(y, innerHeight - profileMenu.offsetHeight - 6) + "px";
 }
-$("micPower").onclick = () => setMic({ on: !st.mic.on });
-$("micInput").onchange = () => setMic(mic.setInput(st.mic, Number($("micInput").value)));
-// With effects for each input, those of one are shown.
-let second = false;
-const onSecond = () => second && st.mic.input === mic.SPLIT;
-const shownMic = () => mic.side(st.mic, onSecond()), setEffects = (fx) => { if (!blocked()) setMic(mic.setSide(st.mic, onSecond(), fx)); };
-const sides = [...$("sides").children];
-sides.forEach((b, i) => { b.onclick = () => { if (second === !!i) return; second = !!i; chosen = null; history = []; drawMic(); }; });
+// These may change both, as each is on an input of its own.
+function setBoth(change) { Object.assign(st, change); setMic({}); }
+$("micPower").onclick = () => (playing() ? setBoth(mic.setOn(st, !st.guitar.on)) : setMic({ on: !st.mic.on }));
+$("micInput").onchange = () => { const input = Number($("micInput").value); setBoth(playing() ? mic.setGuitarInput(st, input) : mic.setInput(st, input)); };
+$("mute").onclick = () => setMic({ mute: !voice().mute });
+const setEffects = (fx) => { if (!blocked()) setMic({ fx }); };
+// While the guitar is tuned nobody else hears it. This is not saved.
+function tune(on) { tuning = on; tunerBox = null; save(); drawMic(); }
+$("tune").onclick = () => tune(!tuning);
 
 let chosen = null; // the effect whose settings are shown
 const typeName = (f) => t(mic.FX[f.type].name);
-const effectName = (f) => { const n = mic.number(shownMic(), f); return f.name || typeName(f) + (n < 2 ? "" : /\d$/.test(typeName(f)) ? ` (${n})` : " " + n); };
+const effectName = (f) => { const n = mic.number(voice(), f); return f.name || typeName(f) + (n < 2 ? "" : /\d$/.test(typeName(f)) ? ` (${n})` : " " + n); };
 const nameParts = (f) => [el("span", { textContent: effectName(f) }), ...f.name ? [el("small", { textContent: typeName(f) })] : []]; // a name of its own does not hide what it is
 const about = (f, i) => mic.about(f.type, i);
 function valueText(f, i) {
@@ -538,14 +545,15 @@ const whole = ({ min, max, log }, p) => (log ? min * (max / min) ** eq.clamp(p, 
 const nudge = (f, i, by) => { const { step, log } = about(f, i); setValue(f, i, log ? f.v[i] * 1.06 ** by : f.v[i] + by * step); };
 // Dragging, arrow keys, the wheel and double click for anything that holds one setting.
 // `value(e, start)` is the setting for where the pointer is.
-function handle(node, f, i, value) {
+function handle(node, f, i, value, atOnce = false) { // `atOnce`: a press alone sets it as well
   const { min, max, value: normal } = about(f, i);
   let start = null;
   node.addEventListener("pointerdown", (e) => {
     if (e.button) return;
-    e.preventDefault(); (node.querySelector("input") ?? node).focus({ focusVisible: false });
+    e.preventDefault(); (node.querySelector("input, [role=slider]") ?? node).focus({ focusVisible: false });
     start = { x: e.clientX, y: e.clientY, v: f.v[i] };
     node.setPointerCapture(e.pointerId);
+    if (atOnce) setValue(f, i, value(e, start));
   });
   node.addEventListener("pointermove", (e) => { if (start) setValue(f, i, value(e, start)); });
   for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) node.addEventListener(end, () => { start = null; });
@@ -568,6 +576,7 @@ const TURN = (p) => { const a = (0.75 + 1.5 * p) * Math.PI; return [Math.cos(a),
 function knob(f, i) {
   const { name, min, max, step, key, shape, options } = about(f, i);
   if (shape) return shapePicker(f, i);
+  if (about(f, i).row) return segments(f, i);
   if (key || options) {
     const keys = options?.map((o) => t(o)) ?? [t("Bütün notalar"), ...mic.NOTES.map((x) => t("{x} majör", { x })), ...mic.NOTES.map((x) => t("{x} minör", { x }))];
     const select = el("select", { "aria-label": t(name), onchange: () => setValue(f, i, select.selectedIndex) }, ...keys.map((k) => el("option", { textContent: k })));
@@ -589,6 +598,33 @@ function knob(f, i) {
     out.textContent = valueText(f, i); input.value = f.v[i]; input.setAttribute("aria-valuetext", valueText(f, i));
   });
   return node;
+}
+
+// A choice of a few, side by side.
+function segments(f, i) {
+  const { name, options } = about(f, i), buttons = options.map((o, k) => el("button", { className: "slot", textContent: t(o), onclick: () => setValue(f, i, k) }));
+  drawn.push(() => buttons.forEach((b, k) => b.setAttribute("aria-pressed", f.v[i] === k)));
+  return el("div", { className: "segments", role: "group", "aria-label": t(name) }, ...buttons);
+}
+// The speaker, with the microphone before it. Only how far it is from the middle can be heard.
+const EDGE = 96, MIC = "M8 1.500a2 2 0 0 1 2 2v4a2 2 0 0 1-4 0v-4a2 2 0 0 1 2-2zM3.500 7.500a4.500 4.500 0 0 0 9 0M8 12v2.500";
+function speakerView(f) {
+  const graph = svg("svg", { viewBox: "0 0 250 250", "aria-hidden": "true" }), dot = el("div", { className: "dot", ...slider(f, 1) }, icon(MIC)), says = el("b");
+  dot.tabIndex = 0;
+  graph.append(...[108, 96, 66, 34].map((r) => svg("circle", { cx: 125, cy: 125, r, ...(r === 66 && { "stroke-dasharray": "2 7" }), ...(r === 34 && { class: "cap" }) })));
+  const speaker = el("div", { className: "speaker" }, graph, dot);
+  handle(speaker, f, 1, (e) => {
+    const r = speaker.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2, far = (Math.hypot(x, y) / r.width) * 250;
+    if (far > 2 && !mic.inUse(voice())?.lock) { f.turn = Number(Math.atan2(y, x).toFixed(2)); save(); redraw(); }
+    return Math.min(100, (far / EDGE) * 100);
+  }, true);
+  drawn.push(() => {
+    const away = (f.v[1] / 100) * EDGE, turn = f.turn ?? 0;
+    dot.style.left = ((125 + away * Math.cos(turn)) / 250) * 100 + "%"; dot.style.top = ((125 + away * Math.sin(turn)) / 250) * 100 + "%";
+    says.textContent = t(f.v[1] < 25 ? "Parlak" : f.v[1] < 65 ? "Dengeli" : "Yumuşak");
+    tell(dot, f, 1); dot.setAttribute("aria-valuetext", says.textContent);
+  });
+  return el("div", { className: "view cabinet" }, speaker, el("div", { className: "where" }, says, segments(f, 0), el("small", { textContent: t("Mikrofonu sürükle: ortası parlak, kenarı yumuşak.") })));
 }
 
 // What a band of the EQ does, with its shape drawn before the name.
@@ -762,12 +798,12 @@ function tailView(f) {
       if (text) bars.push(svg("text", { x: x + width / 2, y: h - 13, "text-anchor": "middle" }, text));
     };
     if (!(w > 0 && top > 0)) return;
-    bar(32, 24, 1, true, t("Sesin"));
+    bar(32, 24, 1, true, t(playing() ? "Gitarın" : "Sesin"));
     if (f.type === "delay") {
       const [ms, back, wet] = f.v, room = 78;
       for (let k = 1; 32 + k * room + 40 < w; k++) bar(32 + k * room, 24, (wet / 100) * (back / 100) ** (k - 1), false, `${fmt(ms * k, 0)} ms`);
     } else {
-      const [size, wet] = f.v, seconds = mic.decay(size / 100), wide = w - 84 - 24, WHOLE = 4;
+      const [size, wet] = f.v, seconds = (f.type === "spring" ? mic.ring : mic.decay)(size / 100), wide = w - 84 - 24, WHOLE = 4;
       for (let x = 0; x < wide; x += 8) bar(76 + x, 5, wet ? Math.max(0, 1 + (20 * Math.log10(wet / 100) - (60 * (x / wide) * WHOLE) / seconds) / 60) * 0.9 : 0, false);
       for (let s = 1; s < WHOLE; s++) bars.push(svg("text", { x: 76 + (s / WHOLE) * wide, y: h - 13, "text-anchor": "middle" }, t("{x} sn", { x: s })));
     }
@@ -777,7 +813,7 @@ function tailView(f) {
 }
 
 // The tuner: the note, and how far the string is from it.
-function tunerView(f) {
+function tunerView(ready) {
   const needle = el("i"), note = el("b"), say = el("p", { role: "status" }), view = el("div", { className: "view tuner" }, note, el("div", { className: "scale" }, needle), say);
   let last = null, heard = -Infinity;
   const show = (text, state, name = "", cents = 0) => {
@@ -785,7 +821,7 @@ function tunerView(f) {
     view.dataset.state = state; needle.style.left = 50 + eq.clamp(cents, [-50, 50]) + "%";
   };
   view.hear = (hz, now = performance.now()) => {
-    if (!f.on || !st.mic.on) return show(t("Akort için efektleri aç."), "off");
+    if (!ready()) return show(t("Akort için efektleri aç."), "off");
     if (hz > 0) {
       const n = mic.noteOf(hz);
       // Calm, but at once on another string.
@@ -800,17 +836,17 @@ function tunerView(f) {
   return view;
 }
 
-const VIEWS = { tuner: [tunerView, 0], eq: [eqView, 1], eq5: [eqView, 1], eq8: [eqView, 1], gate: [levelView, 1], comp: [levelView, 1], delay: [tailView, 0], reverb: [tailView, 0] }; // and how many settings are in the picture
-let levelsOf = null, tuner = null; // the picture that shows the voice, and the tuner
+const VIEWS = { tuner: [(f) => tunerView(() => f.on && voice().on), 0], cab: [speakerView, 2], spring: [tailView, 0], eq: [eqView, 1], eq5: [eqView, 1], eq8: [eqView, 1], gate: [levelView, 1], comp: [levelView, 1], delay: [tailView, 0], reverb: [tailView, 0] }; // and how many settings are in the picture
+let levelsOf = null, tuner = null, tunerBox = null; // the picture that shows the voice, and the tuner
 function drawDetail(f) {
   const box = $("detail");
   drawn = []; levelsOf = null; tuner = null; resized.disconnect();
-  if (!f) return box.replaceChildren(el("p", { className: "start", textContent: t("Bu profil boş. Soldaki Efekt ekle ile başla.") }));
+  if (!f) return box.replaceChildren(el("p", { className: "start", textContent: t(playing() ? "Bu profil boş. Yukarıdaki + ile başla." : "Bu profil boş. Soldaki Efekt ekle ile başla.") }));
   const [view, inside] = VIEWS[f.type] ?? [null, 0], picture = view?.(f);
-  const knobs = mic.FX[f.type].set.map((_, i) => i).slice(inside).map((i) => knob(f, i));
+  const all = mic.FX[f.type].set.map((_, i) => i).slice(inside), first = all.length && about(f, all[0]).row ? [knob(f, all.shift())] : [], knobs = all.map((i) => knob(f, i));
   box.classList.toggle("off", !f.on);
   box.replaceChildren(...picture ? [picture] : [], ...picture?.knobs ? [picture.knobs] : [],
-    ...knobs.length ? [el("div", { className: "knobs" + (picture ? "" : " alone") }, ...knobs)] : []);
+    ...first, ...knobs.length ? [el("div", { className: "knobs" + (picture ? "" : " alone") }, ...knobs)] : []);
   if (picture) resized.observe(picture);
   if (picture?.hear) tuner = picture;
   if (picture?.paint) levelsOf = { f, paint: picture.paint };
@@ -825,13 +861,15 @@ function sortable(row, pick, { list, rows, place, across = false, key }) {
   pick.addEventListener("pointermove", (e) => {
     if (!from || (!moved && Math.abs(at(e) - from.at) < 6)) return;
     moved = true;
-    const all = rows(), own = all.indexOf(row), box = list.getBoundingClientRect(), [start, end] = across ? [box.left, box.right] : [box.top, box.bottom];
+    const all = rows(), own = all.indexOf(row), last = all.at(-1), box = list.getBoundingClientRect(), [start, end] = across ? [box.left, box.right] : [box.top, box.bottom];
     // Near an end of the list it goes on by itself.
     list.scrollBy(...(at(e) < start + 30 ? [-10, -10] : at(e) > end - 30 ? [10, 10] : [0, 0]).map((by, i) => (across === !i ? by : 0)));
-    const edge = (r) => (across ? r.offsetLeft : r.offsetTop), size = all[1] ? edge(all[1]) - edge(all[0]) : 1, by = at(e) - from.at + scrolled() - from.scroll;
-    to = eq.clamp(own + Math.round(by / size), [0, all.length - 1]);
+    const edge = (r) => (across ? r.offsetLeft : r.offsetTop), long = (r) => (across ? r.offsetWidth : r.offsetHeight), middle = (r) => edge(r) + long(r) / 2;
+    const size = all[1] ? edge(all[1]) - edge(all[0]) - long(all[0]) + long(row) : 1; // what it leaves free, with the gap
+    const by = eq.clamp(at(e) - from.at + scrolled() - from.scroll, [edge(all[0]) - edge(row), edge(last) + long(last) - edge(row) - long(row)]);
+    to = own + all.filter((r, i) => i > own && edge(row) + long(row) + by > middle(r)).length - all.filter((r, i) => i < own && edge(row) + by < middle(r)).length;
     row.classList.add("moving");
-    all.forEach((r, i) => { r.style.translate = shift(r === row ? eq.clamp(by, [-own * size, (all.length - 1 - own) * size]) : i > own && i <= to ? -size : i < own && i >= to ? size : 0); });
+    all.forEach((r, i) => { r.style.translate = shift(r === row ? by : i > own && i <= to ? -size : i < own && i >= to ? size : 0); });
   });
   const end = (e) => {
     if (!from) return;
@@ -854,21 +892,32 @@ function sortable(row, pick, { list, rows, place, across = false, key }) {
 const focusAt = (nodes, at) => nodes[at]?.focus({ focusVisible: false });
 function removeEffect(f) {
   if (blocked()) return;
-  const { fx } = shownMic(), at = fx.indexOf(f), rest = fx.filter((o) => o !== f);
+  const { fx } = voice(), at = fx.indexOf(f), rest = fx.filter((o) => o !== f);
   chosen = rest[at] ?? rest.at(-1) ?? null;
   const name = effectName(f);
   setEffects(rest);
-  notice(() => t("“{x}” silindi.", { x: name }), "Geri al", () => { step(-1); chosen = shownMic().fx[at] ?? null; drawMic(); }, "undo");
+  notice(() => t("“{x}” silindi.", { x: name }), "Geri al", () => { step(-1); chosen = voice().fx[at] ?? null; drawMic(); }, "undo");
 }
 function drawMic() {
-  if (page !== "mic" || !st?.mic) return;
-  const m = shownMic(), list = $("effects");
+  for (const k of ["mic", "guitar"]) document.querySelector(`[data-page=${k}]`).classList.toggle("muted", !!st?.[k]?.mute);
+  if (page === "phone" || !st?.[page]) return;
+  const m = voice(), list = $("effects"), body = $("micBody");
+  body.classList.toggle("guitar", playing());
   $("micName").firstChild.textContent = deviceNames(running(mics, st.micDevice)) || t("Mikrofon seç");
   $("micPower").setAttribute("aria-checked", m.on);
   $("micPower").lastChild.textContent = t(m.on ? "Efektler açık" : "Efektler kapalı");
-  $("micInput").value = m.input;
-  $("sides").hidden = m.input !== mic.SPLIT;
-  sides.forEach((b, i) => b.setAttribute("aria-pressed", second === !!i));
+  $("micPower").setAttribute("aria-label", t(playing() ? "Gitar efektleri" : "Mikrofon efektleri"));
+  const input = $("micInput"), plugs = playing() ? [1, 2] : [1, 2, mic.BOTH];
+  if (input.length !== plugs.length || input.lang !== lang) { input.lang = lang; input.replaceChildren(...plugs.map((n) => el("option", { value: n, textContent: n === mic.BOTH ? t("Stereo") : n }))); }
+  input.value = m.input;
+  input.setAttribute("aria-label", $("inputName").textContent = t(playing() ? "Gitar girişi" : "Mikrofon girişi"));
+  $("lateBox").hidden = playing(); $("tune").hidden = !playing();
+  $("tune").setAttribute("aria-pressed", tuning);
+  $("mute").setAttribute("aria-pressed", tuning || !!m.mute); $("mute").disabled = tuning;
+  $("mute").lastChild.textContent = t(tuning || m.mute ? "Susturuldu" : "Sustur");
+  $("tuner").hidden = !tuning;
+  if (tuning && !tunerBox) { tunerBox = tunerView(() => true); $("tuner").replaceChildren(tunerBox, el("small", { textContent: t("Akort açıkken gitarını karşı taraf duymaz.") })); }
+  $("micProfiles").inert = $("chain").inert = tuning;
   drawListen();
   drawMicProfiles();
   const known = m.fx.filter((f) => mic.FX[f.type]);
@@ -893,24 +942,27 @@ function drawMic() {
       if (name && name !== typeName(f)) f.name = name; else delete f.name; // empty: back to what it is
       setMic({});
     }), ...f.name ? [el("small", { textContent: typeName(f) })] : []) : pick);
+    if (playing()) { const box = row.querySelector(".pick"); box.prepend(icon(mic.ICONS[f.type])); if (f.type === "amp" || f.type === "cab") box.dataset.wide = ""; }
     const more = el("button", { className: "more", textContent: "⋯", "aria-label": t("Efekt menüsü"), onclick: () => { const r = more.getBoundingClientRect(); openEffectMenu(f, r.left, r.bottom + 4); } });
     if (naming !== f) row.append(more);
     row.effect = f;
     sortable(row, pick, {
-      list, rows: () => [...list.querySelectorAll(".effect")],
-      place: (at) => { setEffects(mic.move(shownMic(), f, at).fx); focusAt(list.querySelectorAll(".pick"), at); },
+      list, across: playing(), rows: () => [...list.querySelectorAll(".effect")],
+      place: (at) => { setEffects(mic.move(voice(), f, at).fx); focusAt(list.querySelectorAll(".pick"), at); },
       key: (e) => (e.key === "F2" ? (startNaming(f), true) : e.key === "Delete" && (removeEffect(f), true)),
     });
     return row;
   });
-  if (m.fx.length < mic.MOST) rows.push(el("button", { id: "addEffect", popoverTargetElement: $("effectMenu") }, el("i"), el("span", { textContent: t("Efekt ekle") })));
+  if (m.fx.length < mic.MOST) rows.push(el("button", { id: "addEffect", popoverTargetElement: $("effectMenu") }, el("i"), el("span", { textContent: t(playing() ? "Pedal ekle" : "Efekt ekle") })));
+  const left = list.scrollLeft;
   list.replaceChildren(...rows);
-  $("effectMenu").replaceChildren(...mic.GROUPS.map(([group, types]) => el("div", { role: "group", "aria-label": t(group) }, el("small", { textContent: t(group) }), ...types.map((type) => el("button", { onclick: () => {
+  list.scrollLeft = left;
+  $("effectMenu").replaceChildren(...(playing() ? mic.PEDALS : mic.GROUPS).map(([group, types]) => el("div", { role: "group", "aria-label": t(group) }, el("small", { textContent: t(group) }), ...types.map((type) => el("button", { onclick: () => {
     $("effectMenu").hidePopover();
     if (blocked()) return;
-    const { fx } = mic.add(shownMic(), type, chosen);
-    chosen = fx.find((f) => !shownMic().fx.includes(f)) ?? chosen; history = []; setEffects(fx);
-    list.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest" });
+    const { fx } = mic.add(voice(), type, chosen, playing());
+    chosen = fx.find((f) => !voice().fx.includes(f)) ?? chosen; history = []; setEffects(fx);
+    list.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   } }, icon(mic.ICONS[type]), el("span", { textContent: t(mic.FX[type].name) }))))));
   drawDetail(shown);
 }
@@ -921,21 +973,22 @@ let late = null, lateShown = 0; // smoothed, as autotune moves around a little
 let metering = false, micShown = [-200, -200], micAsking = false, micAsked = 0;
 function micMeter(now) {
   requestAnimationFrame(micMeter);
-  if (page === "mic" && levelsOf && history.length) levelsOf.paint(now); // moves on between two levels as well
-  if (page !== "mic" || !ready || micAsking || now - micAsked < 25 || !st?.mic || !mics.length) return;
+  if (page !== "phone" && levelsOf && history.length) levelsOf.paint(now); // moves on between two levels as well
+  if (page === "phone" || !ready || micAsking || now - micAsked < 25 || !voice() || !mics.length) return;
   micAsking = true; micAsked = now;
   invoke("mic_levels", { device: st.micDevice ?? null }).then((l) => {
-    if (!l || page !== "mic") return;
+    if (!l || page === "phone") return;
+    const own = playing() ? 1 : 0;
     micBars.forEach((bar, k) => {
-      micShown[k] = Math.max(toDb(l.ends[k]), micShown[k] - 0.6);
+      micShown[k] = Math.max(toDb(l.ends[own][k]), micShown[k] - 0.6);
       const level = eq.clamp(1 + micShown[k] / 60, [0, 1]) * 100 + "%";
       for (const i of bar.querySelectorAll("i")) i.style.setProperty("--level", level);
     });
-    late = l.late && late ? late + (l.late - late) * 0.03 : l.late;
+    late = l.late[own] && late ? late + (l.late[own] - late) * 0.03 : l.late[own];
     if (now - lateShown > 400) { lateShown = now; $("lateText").textContent = `${fmt(late, late < 9.5 ? 1 : 0)} ms`; }
-    tuner?.hear(l.notes[onSecond() ? 1 : 0]);
+    (tuning ? tunerBox : tuner)?.hear(l.notes[own]);
     if (!levelsOf) return;
-    const { f } = levelsOf, at = mic.stage(st.mic, f), pair = l.stages[at] ?? Array(2).fill(l.stages[onSecond() ? mic.MOST : 0]?.[0] || l.ends[0]); // switched off: what comes in
+    const { f } = levelsOf, at = mic.stage(voice(), f, playing()), pair = l.stages[at] ?? Array(2).fill(l.stages[own * mic.MOST]?.[0] || l.ends[own][0]); // switched off: what comes in
     const makeup = f.type === "comp" && l.stages[at] ? f.v[2] : 0; // what was turned down, without the gain that follows
     hear(performance.now(), toDb(pair[0]), toDb(pair[1]) - makeup);
   }).catch(() => {}).finally(() => { micAsking = false; });
@@ -945,13 +998,15 @@ $("effectMenu").onbeforetoggle = (e) => {
   if (e.newState !== "open") return;
   const at = $("addEffect").getBoundingClientRect(), box = $("effectMenu");
   box.style.left = at.right + 10 + "px";
-  requestAnimationFrame(() => { box.style.top = eq.clamp(at.top + at.height / 2 - box.offsetHeight / 2, [56, Math.max(56, innerHeight - box.offsetHeight - 12)]) + "px"; });
+  requestAnimationFrame(() => {
+    if (playing()) { box.style.left = eq.clamp(at.left, [12, innerWidth - box.offsetWidth - 12]) + "px"; box.style.top = Math.max(8, Math.min(at.bottom + 10, innerHeight - box.offsetHeight - 8)) + "px"; return; }
+    box.style.top = eq.clamp(at.top + at.height / 2 - box.offsetHeight / 2, [56, Math.max(56, innerHeight - box.offsetHeight - 12)]) + "px"; });
 };
 
 // Hearing yourself, through the effects.
 let listening = false, asio = null; // through the sound card's own driver, with this delay in ms
 // As loud as everything else: the headphone's EQ lowers the sound, and this way goes past it.
-const heard = () => ({ settings: mic.live(st.mic), gain: 10 ** (eq.output(st).preamp / 20) });
+const heard = () => ({ settings: mic.settings(st.mic, st.guitar, tuning), gain: 10 ** (eq.output(st).preamp / 20) });
 function drawListen() {
   $("listen").setAttribute("aria-checked", listening);
   $("listenText").textContent = !listening ? t("Kapalı") : asio === null ? t("Açık") : t("Açık · ASIO, {x} ms", { x: fmt(asio, 0) });
@@ -1233,6 +1288,7 @@ $("settings").onclick = () => openSettings(true);
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || document.querySelector(":popover-open")) return; // an open menu closes first
   if ($("settingsDialog").open) openSettings(false);
+  else if (tuning) tune(false);
   $("phoneDialog").close();
 });
 $("settingsClose").onclick = () => openSettings(false);
@@ -1261,7 +1317,7 @@ document.addEventListener("click", (e) => { if (e.detail) e.target.closest?.("bu
 document.addEventListener("keydown", (e) => {
   if (e.code !== "Space" || e.repeat || !ready || drag !== null || document.querySelector("dialog[open]") || e.target.closest("input:not([type=radio]),select,textarea,button")) return;
   e.preventDefault();
-  $(page === "mic" ? "micPower" : "power").click();
+  if (!tuning) $(page === "phone" ? "power" : "micPower").click();
 });
 
 // Right click: one menu for the whole app. On a row it is about that row's EQ, elsewhere about the one in use.
@@ -1269,7 +1325,7 @@ const menu = $("menu"), [copyButton, inspectButton, phoneLock] = menu.children;
 document.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   if (!st || menu.contains(e.target)) return;
-  if (page === "mic" && !$("settingsDialog").open) {
+  if (page !== "phone" && !$("settingsDialog").open) {
     const chip = e.target.closest?.("#micProfiles button.chip");
     const row = e.target.closest?.("#effects .effect");
     if (chip) openProfileMenu(chip.profile, e.clientX, e.clientY);
@@ -1372,6 +1428,7 @@ const appWindow = window.__TAURI__?.window.getCurrentWindow();
 $("caption").hidden = !appWindow;
 for (const b of document.querySelectorAll("[data-window]")) b.onclick = async () => {
   if (b.dataset.window === "close") { // closing ends this page, so write the last change first
+    if (tuning) tune(false);
     await settle();
   }
   appWindow[b.dataset.window]();
@@ -1401,8 +1458,8 @@ async function start() {
     localStorage.setItem("lang", lang);
     if ("headroom" in st) { delete st.headroom; delete st.trim; } // an earlier build had a switch for it
     st = eq.single(st);
-    const oldMic = JSON.stringify(st.mic);
-    if (st.mic) st.mic = mic.upgrade(st.mic);
+    const voices = () => JSON.stringify([st.mic, st.guitar]), oldMic = st.mic && voices();
+    for (const [k, v] of Object.entries(mic.upgrade(st))) if (v) st[k] = v;
     const hadMic = !!st.mic;
     ready = true;
     await refreshMics();
@@ -1414,7 +1471,7 @@ async function start() {
     if (st.theme) { setTheme(st.theme); localStorage.setItem("theme", st.theme); }
     else if (localStorage.getItem("theme")) { st.theme = localStorage.getItem("theme"); if (d.state && sound(d.config) === sound(eq.render(st, plugin))) save(); }
     if (!outputs.length) notice("EQ hiçbir ses çıkışında kurulu değil. Kulaklığını taktığın çıkışı işaretle.", "Çıkış seç", chooseOutputs, "output");
-    else if (plugin && st.mic && oldMic && oldMic !== JSON.stringify(st.mic)) save(); // the same effects, written the new way
+    else if (plugin && st.mic && oldMic && oldMic !== voices()) save(); // the same effects, written the new way
     else if (hadMic === !!st.mic && sound(d.config) !== sound(eq.render(st, plugin))) notice("Seçili EQ henüz uygulanmadı.", "Uygula", save);
     else if (plugin && st.mic && !d.config.includes(plugin) && eq.render(st, plugin).includes(plugin)) save(); // a newer plug-in
   } catch (e) {

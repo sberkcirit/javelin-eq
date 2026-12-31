@@ -24,6 +24,7 @@
     <div id="pages" role="group" aria-label="Bölüm">
       <button class="slot" data-page="phone" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="7" rx="2"/><rect x="16.5" y="14" width="4.5" height="7" rx="2"/></svg>Kulaklık</button>
       <button class="slot" data-page="mic" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></svg>Mikrofon</button>
+      <button class="slot" data-page="guitar" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.500 6.500 14 2M12.500 1.500l2 2M9.500 6.500c1.500 1.500 0 2.500 0 3.500 0 2.500-2 4-4.500 4S1.500 12.500 1.500 10.500 3 7.500 5 7.500c1.500 0 2.500-3 4.500-1zM5.500 10.500h.1"/></svg>Gitar</button>
     </div>
     <button id="settings" class="quiet" aria-label="Ayarlar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5h7m4 0h2M1.5 11.5h2m4 0h7"/><circle cx="10.5" cy="4.5" r="2"/><circle cx="5.5" cy="11.5" r="2"/></svg></button>
   </div>
@@ -53,15 +54,16 @@
     <button id="power" class="power" role="switch" aria-label="EQ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><b id="powerText"></b></button>
   </div>
   <div id="micBody" class="body" hidden>
-    <section><div id="micProfiles" role="radiogroup" aria-label="Mikrofon profilleri"></div><div id="chain"><div class="effects"><div id="sides" role="group" aria-label="Giriş" hidden><button class="slot">Giriş 1</button><button class="slot">Giriş 2</button></div><div id="effects" role="list"></div></div><div id="detail"></div></div></section>
+    <section><div id="micProfiles" role="radiogroup" aria-label="Mikrofon profilleri"></div><div id="chain"><div class="effects"><div id="effects" role="list"></div></div><div id="detail"></div></div><div id="tuner" hidden></div></section>
     <aside>
       <div class="columns names"><span>In</span><span>Out</span></div>
       <div class="columns mix"><div id="micIn" class="meter"><i></i><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h11M10 8l4 4-4 4M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5"/></svg></div><div id="micOut" class="meter"><i></i><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 12h11M17 8l4 4-4 4M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5"/></svg></div></div>
     </aside>
     <footer>
-      <div class="field"><span>Mikrofon girişi</span><select id="micInput" aria-label="Mikrofon girişi"><option value="3">1 + 2</option><option value="1">1</option><option value="2">2</option><option value="4">1 ve 2 ayrı</option></select></div>
+      <div class="field"><span id="inputName"></span><select id="micInput"></select></div>
       <div class="field"><button id="listen" class="switch" role="switch" aria-checked="false" aria-label="Kendini dinle"></button><span>Kendini dinle</span><b id="listenText"></b></div>
-      <div class="field late"><span>Efektlerin gecikmesi</span><b id="lateText"></b></div>
+      <div id="lateBox" class="field late"><span>Efektlerin gecikmesi</span><b id="lateText"></b></div>
+      <div class="tools"><button id="tune" aria-pressed="false" hidden><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 1.5v4.500a3 3 0 0 0 6 0V1.500M8 9v5.500"/></svg><span>Akort</span></button><button id="mute" aria-pressed="false"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6v4h2.500L8 13V3L4.500 6zM11 6l3 4M14 6l-3 4"/></svg><span></span></button></div>
     </footer>
     <button id="micPower" class="power" role="switch" aria-label="Mikrofon efektleri"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><b></b></button>
   </div>
@@ -138,6 +140,16 @@
       <div class="version"><p><span id="version"></span><small id="updateText" role="status"></small></p><button id="updateCheck">Güncellemeleri denetle</button><button id="updateNow" class="primary" hidden>Güncelle ve yeniden başlat</button></div>
       <p class="hint">Eklenen özellikleri ve yapılan düzeltmeleri tarih sırasıyla gör.</p>
       <article>
+        <h4><time datetime="2026-12-31">31 Aralık 2026</time> · Gitar</h4>
+        <ul>
+          <li>Gitarın kendi sayfası var. Pedalları sürükleyerek sıralıyor, kabinin önündeki mikrofonu tutup yerini değiştiriyorsun.</li>
+          <li>Mikrofon ve gitar aynı anda çalışıyor. Biri 1. girişte, öteki 2. girişte; ayarları ve profilleri ayrı.</li>
+          <li>Sustur düğmesi eklendi. Mikrofonu ve gitarı ayrı ayrı susturuyor.</li>
+          <li>Akort düğmesi büyük akort aletini açıyor. Sen akort yaparken karşı taraf gitarı duymuyor.</li>
+          <li>Gitar sesi yenilendi: daha gerçekçi kabin, boost, yaylı reverb ve yeni Sıcak blues solo sesi.</li>
+        </ul>
+      </article>
+      <article>
         <h4><time datetime="2026-12-31">31 Aralık 2026</time> · Mikrofon</h4>
         <ul>
           <li>Mikrofon bölümü eklendi: gate, EQ, compressor, delay, reverb, autotune ve daha fazlası. Üstteki Mikrofon düğmesinden açılıyor.</li>
@@ -165,7 +177,6 @@
           <li>Kulaklık ve Mikrofon arasındaki geçiş ikonlu bir düğme oldu. Neresine basarsan bas öbürüne geçer.</li>
           <li>Mikrofona EQ 5 ve EQ 8 eklendi. Grafikte sol tık nokta ekler, sağ tık siler. Noktaları her yöne sürükleyebilir, fare tekerleğiyle Q’yu ayarlayabilirsin.</li>
           <li>Mikrofon ekranının altında efektlerin eklediği gecikme yazıyor.</li>
-          <li>Giriş 1 ve 2’ye ayrı efektler verebilirsin: Mikrofon girişi’nden “1 ve 2 ayrı”yı seç.</li>
         </ul>
       </article>
       <article>

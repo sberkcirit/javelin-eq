@@ -70,12 +70,12 @@ pub struct Watching {
     levels: Mutex<(Option<Levels>, u32)>,
 }
 
-/// Highest samples since the last question: before and after all effects, then around each one.
+/// Highest samples since the last question: before and after all effects of each of the two voices, then around each effect.
 #[derive(Serialize)]
 pub struct MicLevels {
-    ends: [f32; 2],
+    ends: [[f32; 2]; 2],
     stages: Vec<[f32; 2]>,
-    late: f32,
+    late: [f32; 2],
     /// What the tuner on each input hears, in Hz.
     notes: [f32; 2],
 }
@@ -107,7 +107,7 @@ pub fn mic_levels(state: tauri::State<Watching>, device: Option<String>) -> MicL
             return MicLevels { ends: tops.ends, stages: tops.stages.into(), late: tops.late, notes: tops.notes };
         }
     }
-    MicLevels { ends: [heard; 2], stages: vec![], late: 0.0, notes: [0.0; 2] } // no effects are running
+    MicLevels { ends: [[heard; 2]; 2], stages: vec![], late: [0.0; 2], notes: [0.0; 2] } // no effects are running
 }
 
 unsafe fn watch(open_for: &Mutex<Open>) -> windows::core::Result<()> {

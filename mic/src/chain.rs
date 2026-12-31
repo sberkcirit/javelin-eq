@@ -6,7 +6,8 @@ use crate::{
 };
 
 /// The effects in the order they are listed, one a line: its name, then its numbers. `input` says
-/// what they run on; a second one starts another list, and the two voices are added together.
+/// what they run on and how loud it goes in; a second one starts another list, and the two voices are
+/// added together. `mute` leaves nothing of a voice.
 pub struct Chain {
     voices: Vec<Voice>,
     limiter: Limiter,
@@ -16,6 +17,7 @@ pub struct Chain {
 }
 struct Voice {
     source: Source,
+    gain: f32,
     fx: Vec<Box<dyn Fx>>,
 }
 enum Source {
@@ -27,7 +29,7 @@ enum Source {
 impl Chain {
     pub fn new(settings: &str, rate: f32, stereo: bool) -> Self {
         let rate = if rate.is_finite() { rate.clamp(8000.0, 384000.0) } else { 48000.0 };
-        let mut voices = vec![Voice { source: if stereo { Source::Both } else { Source::Left }, fx: vec![] }];
+        let mut voices = vec![Voice { source: if stereo { Source::Both } else { Source::Left }, gain: 1.0, fx: vec![] }];
         let mut chosen = false;
         for line in settings.lines().take(64) {
             let mut words = line.split_whitespace();
@@ -42,10 +44,11 @@ impl Chain {
                         (true, Some(3.0)) => Source::Both,
                         _ => Source::Left,
                     };
+                    let gain = v.get(1).copied().filter(|v| v.is_finite()).unwrap_or(1.0).clamp(0.0, 4.0);
                     if !chosen {
-                        voices[0].source = source;
+                        (voices[0].source, voices[0].gain) = (source, gain);
                     } else if stereo && voices.len() < 2 {
-                        voices.push(Voice { source, fx: vec![] });
+                        voices.push(Voice { source, gain, fx: vec![] });
                     } else {
                         break; // there is no other input
                     }
@@ -72,6 +75,7 @@ impl Chain {
                 "chorus" => Box::new(Chorus::new(n(0, 0.0, 1.0), rate)),
                 "delay" => Box::new(Delay::new(n(0, 20.0, 2000.0), n(1, 0.0, 0.92), n(2, 0.0, 1.0), rate)),
                 "reverb" => Box::new(Reverb::new(n(0, 0.0, 1.0), n(1, 0.0, 1.0), rate)),
+                "mute" => Box::new(Volume(0.0)),
                 "tuner" => Box::new(Tuner::new(rate)),
                 "wah" => Box::new(Wah::new(n(0, 0.0, 1.0), n(1, 0.0, 1.0), rate)),
                 "octave" => Box::new(Octave::new(n(0, 0.0, 1.0), rate)),
@@ -79,7 +83,9 @@ impl Chain {
                 "hard" => Box::new(pedal(1, n(0, 0.0, 1.0), n(1, 0.0, 1.0), rate)),
                 "fuzz" => Box::new(pedal(2, n(0, 0.0, 1.0), n(1, 0.0, 1.0), rate)),
                 "amp" => Box::new(amp(n(0, 0.0, 2.0) as u32, n(1, 0.0, 1.0), [n(2, 0.0, 1.0), n(3, 0.0, 1.0), n(4, 0.0, 1.0)], rate)),
-                "cab" => Box::new(cabinet(n(0, 0.0, 2.0) as u32, rate)),
+                "cab" => Box::new(cabinet(n(0, 0.0, 2.0) as u32, v.get(1).copied().filter(|v| v.is_finite()).unwrap_or(0.3).clamp(0.0, 1.0), rate)),
+                "boost" => Box::new(boost(n(0, 0.0, 1.0), rate)),
+                "spring" => Box::new(Spring::new(n(0, 0.0, 1.0), n(1, 0.0, 1.0), rate)),
                 "trem" => Box::new(Tremolo::new(n(0, 0.1, 20.0), n(1, 0.0, 1.0), rate)),
                 "phaser" => Box::new(Phaser::new(n(0, 0.02, 10.0), n(1, 0.0, 1.0), rate)),
                 "flanger" => Box::new(Flanger::new(n(0, 0.02, 10.0), n(1, 0.0, 1.0), rate)),
@@ -89,10 +95,12 @@ impl Chain {
         }
         Self { voices, limiter: Limiter::new(rate), rate, tops: Tops::default() }
     }
-    /// How long the voice takes through all of it just now, in ms. Of two voices the slower one.
-    pub fn late(&self) -> f32 {
-        let slowest = self.voices.iter().map(|v| v.fx.iter().map(|f| f.late()).sum::<f32>()).fold(0.0, f32::max);
-        (slowest + self.limiter.late()) * 1000.0 / self.rate
+    /// How long each voice takes through all of it just now, in ms.
+    pub fn late(&self) -> [f32; 2] {
+        std::array::from_fn(|i| {
+            let own = self.voices.get(i).map_or(0.0, |v| v.fx.iter().map(|f| f.late()).sum::<f32>());
+            (own + self.limiter.late()) * 1000.0 / self.rate
+        })
     }
     /// The note each voice's tuner hears, in Hz; 0 without one.
     pub fn notes(&self) -> [f32; 2] {
@@ -102,14 +110,15 @@ impl Chain {
     pub fn run(&mut self, left: f32, right: f32) -> f32 {
         let tops = &mut self.tops;
         let mut sum = 0.0;
-        for (voice, stages) in self.voices.iter_mut().zip(tops.stages.chunks_mut(LIST)) {
+        for ((voice, stages), ends) in self.voices.iter_mut().zip(tops.stages.chunks_mut(LIST)).zip(&mut tops.ends) {
             let x = match voice.source {
                 Source::Left => left,
                 Source::Right => right,
                 Source::Both => (left + right) / 2.0,
             };
+            let x = x * voice.gain;
             let mut y = if x.is_finite() { x.clamp(-8.0, 8.0) } else { 0.0 };
-            tops.ends[0] = tops.ends[0].max(y.abs());
+            ends[0] = ends[0].max(y.abs());
             for (i, f) in voice.fx.iter_mut().enumerate() {
                 let before = y.abs();
                 y = f.run(y);
@@ -117,10 +126,10 @@ impl Chain {
                     *t = [t[0].max(before), t[1].max(y.abs())];
                 }
             }
-            sum += if y.is_finite() { y } else { 0.0 };
+            let y = if y.is_finite() { y } else { 0.0 };
+            ends[1] = ends[1].max(y.abs());
+            sum += y;
         }
-        let y = self.limiter.run(sum);
-        tops.ends[1] = tops.ends[1].max(y.abs());
-        y
+        self.limiter.run(sum)
     }
 }
