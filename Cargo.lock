@@ -1699,7 +1699,7 @@ dependencies = [
 
 [[package]]
 name = "javelin-eq"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "javelin-mic",
  "reqwest 0.12.28",
