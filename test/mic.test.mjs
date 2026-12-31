@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as eq from "../ui/eq.js";
 import { Steps } from "../ui/steps.js";
-import { FX, GUITARS, arrange, STRINGS, stringName, stringOf, tuned, add, bands, choose, MOST, decay, duplicate, effect, initialMic, keep, cuts, LOW_CUT, SHAPES, GROUPS, ICONS, move, number, band, count, upgrade, remove, setLock, inUse, snapshot, goTo, rename, render, saveAs, PRESETS, usePreset, setInput, stage, settings, PEDALS, BOTH, initialGuitar, setGuitarInput, setOn } from "../ui/mic.js";
+import { FX, GUITARS, arrange, TUNINGS, tuningOf, noteName, stringOf, tuned, add, bands, choose, MOST, decay, duplicate, effect, initialMic, keep, cuts, LOW_CUT, SHAPES, GROUPS, ICONS, move, number, band, count, upgrade, remove, setLock, inUse, snapshot, goTo, rename, render, saveAs, PRESETS, usePreset, setInput, stage, settings, PEDALS, BOTH, initialGuitar, setGuitarInput, setOn } from "../ui/mic.js";
 
 test("the settings are written the way the plug-in reads them", () => {
   assert.equal(settings(initialMic(true)), "input 3\ngate -50\neq 0\ncomp -26 3 5");
@@ -218,13 +218,15 @@ test("profiles can be put in another order, locked ones too", () => {
 });
 test("the tuner finds the string and measures from its own note", () => {
   const hz = [82.41, 110, 146.83, 196, 246.94, 329.63], at = (k, cents) => hz[k] * 2 ** (cents / 1200);
-  assert.equal(STRINGS.map((_, k) => stringName(k)).join(""), "EADGBE");
+  const strings = tuningOf().strings, names = (id) => tuningOf(id).strings.map(noteName).join("");
+  assert.deepEqual(["", "half", "whole", "dropd", "dropc", "openg", "opend", "dadgad", "violin", "?"].map(names), ["EADGBE", "D♯G♯C♯F♯A♯D♯", "DGCFAD", "DADGBE", "CGCFAD", "DGDGBD", "DADF♯AD", "DADGAD", "GDAE", "EADGBE"]);
+  for (const t of TUNINGS) for (const [k, n] of t.strings.entries()) assert.deepEqual([stringOf(440 * 2 ** ((n - 69) / 12), t.strings).string, k && t.strings[k - 1] >= n], [k, k && false]);
   for (const k of hz.keys()) for (const off of [-190, -100, -31, 0, 3, 100, 190]) {
-    const s = stringOf(at(k, off));
+    const s = stringOf(at(k, off), strings);
     assert.equal(s.string, k); assert.ok(Math.abs(s.cents - off) < 0.2);
   }
-  assert.deepEqual([stringOf(at(0, -500)).string, stringOf(at(5, 300)).string], [0, 5]); // slack, and beyond the last one
-  assert.deepEqual([stringOf(at(1, -270)).string, stringOf(at(1, -270), 1).string, stringOf(at(0, 0), 1).string], [0, 1, 0]); // halfway it stays, on another string it does not
+  assert.deepEqual([stringOf(at(0, -500), strings).string, stringOf(at(5, 300), strings).string], [0, 5]); // slack, and beyond the last one
+  assert.deepEqual([stringOf(at(1, -270), strings).string, stringOf(at(1, -270), strings, 1).string, stringOf(at(0, 0), strings, 1).string], [0, 1, 0]); // halfway it stays, on another string it does not
 });
 test("a string that is in tune stays marked until it is clearly out again", () => {
   const none = Array(6).fill(false), one = tuned(none, { string: 5, cents: 3 }, 500);

@@ -421,7 +421,7 @@ fn the_tuner_hears_every_string() {
         heard.sort_by(f32::total_cmp);
         heard[heard.len() / 2]
     };
-    for hz in [82.41, 110.0, 146.83, 196.0, 246.94, 329.63] {
+    let check = |hz: f32| {
         for off in [-190.0, -100.0, -30.0, 0.0, 12.0, 100.0] {
             let want = hz * 2f32.powf(off / 1200.0);
             let wave: Vec<f32> = (0..48000).map(|i| (1..6).map(|k| (2.0 * PI * want * k as f32 * i as f32 / RATE).sin() / k as f32).sum::<f32>() * 0.1).collect();
@@ -429,7 +429,12 @@ fn the_tuner_hears_every_string() {
             near(cents(note(&wave), want), 0.0, 2.0);
             near(cents(note(&guitar(&[want], 0.3, 1.0)), want), 0.0, 6.0);
         }
-    }
+    };
+    std::thread::scope(|s| {
+        for hz in [65.41, 82.41, 110.0, 146.83, 196.0, 246.94, 293.66, 329.63, 440.0, 659.26] {
+            s.spawn(move || check(hz));
+        }
+    });
     assert_eq!(note(&vec![0.0; 48000]), 0.0);
     let x = guitar(&[E], 0.3, 0.5);
     assert_eq!(run("tuner", &x), run("", &x)); // the sound stays as it is

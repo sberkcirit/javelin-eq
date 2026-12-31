@@ -817,7 +817,7 @@ function tailView(f) {
       if (text) bars.push(svg("text", { x: x + width / 2, y: h - 13, "text-anchor": "middle" }, text));
     };
     if (!(w > 0 && top > 0)) return;
-    bar(32, 24, 1, true, t(playing() ? "Gitarın" : "Sesin"));
+    bar(32, 24, 1, true, t(playing() ? "Çaldığın" : "Sesin"));
     if (f.type === "delay") {
       const [ms, back, wet] = f.v, room = 78;
       for (let k = 1; 32 + k * room + 40 < w; k++) bar(32 + k * room, 24, (wet / 100) * (back / 100) ** (k - 1), false, `${fmt(ms * k, 0)} ms`);
@@ -833,9 +833,16 @@ function tailView(f) {
 
 // The tuner: the string that was played, how far it is from its note, and which strings are done.
 function tunerView(ready) {
-  const needle = el("i"), note = el("b"), say = el("p", { role: "status" }), strings = mic.STRINGS.map((_, k) => el("li", {}, el("i"), el("span", { textContent: mic.stringName(k) })));
-  const view = el("div", { className: "view tuner" }, note, el("div", { className: "scale" }, needle), say, el("div", { className: "strings" }, el("small", { textContent: t("Kalın") }), el("ol", {}, ...strings), el("small", { textContent: t("İnce") })));
-  let last = null, heard = -Infinity, since = 0, side = "", done = Array(strings.length).fill(false);
+  const needle = el("i"), note = el("b"), say = el("p", { role: "status" }), list = el("ol"), names = mic.TUNINGS.map((x) => el("option", { value: x.id, textContent: t(x.name) }));
+  const pick = el("select", {}, ...names.slice(0, -1), el("hr"), names.at(-1));
+  pick.setAttribute("aria-label", t("Akort"));
+  const view = el("div", { className: "view tuner" }, pick, note, el("div", { className: "scale" }, needle), say, el("div", { className: "strings" }, el("small", { textContent: t("Kalın") }), list, el("small", { textContent: t("İnce") })));
+  let last, heard, since, side, done, notes, strings;
+  const start = () => {
+    notes = mic.tuningOf(st?.strings).strings; last = null; heard = -Infinity; since = 0; side = ""; done = notes.map(() => false);
+    list.replaceChildren(...strings = notes.map((n) => el("li", {}, el("i"), el("span", { textContent: mic.noteName(n) }))));
+  };
+  pick.onchange = () => { if (pick.value) st.strings = pick.value; else delete st.strings; start(); view.hear(0); save(); };
   const show = (text, state, name = "", cents = 0) => {
     note.textContent = name; if (say.textContent !== text) say.textContent = text;
     view.dataset.state = state; needle.style.left = 50 + eq.clamp(cents, [-50, 50]) + "%";
@@ -844,7 +851,7 @@ function tunerView(ready) {
   view.hear = (hz, now = performance.now()) => {
     if (!ready()) { last = null; return show(t("Akort için efektleri aç."), "off"); }
     if (hz > 0) {
-      const ringing = now - heard < 400, n = mic.stringOf(hz, ringing ? last?.string : undefined);
+      const ringing = now - heard < 400, n = mic.stringOf(hz, notes, ringing ? last?.string : undefined);
       // Calm, but at once on another string.
       last = ringing && last?.string === n.string ? { ...n, cents: last.cents + (n.cents - last.cents) * 0.15 } : n;
       const place = last.string + (Math.abs(last.cents) > 4 ? "off" : "in");
@@ -854,9 +861,9 @@ function tunerView(ready) {
     } else if (now - heard > 1500) last = null;
     if (!last) return show(t("Bir tel çal."), "off");
     const off = Math.abs(last.cents) > 4;
-    show(t(!off ? "Tamam" : last.cents < 0 ? "Teli sık" : "Teli gevşet"), off ? "wrong" : "right", mic.stringName(last.string), last.cents);
+    show(t(!off ? "Tamam" : last.cents < 0 ? "Teli sık" : "Teli gevşet"), off ? "wrong" : "right", mic.noteName(notes[last.string]), last.cents);
   };
-  view.hear(0);
+  pick.value = mic.tuningOf(st?.strings).id; start(); view.hear(0);
   return view;
 }
 
@@ -930,17 +937,17 @@ function drawMic() {
   $("micName").firstChild.textContent = deviceNames(running(mics, st.micDevice)) || t("Mikrofon seç");
   $("micPower").setAttribute("aria-checked", m.on);
   $("micPower").lastChild.textContent = t(m.on ? "Efektler açık" : "Efektler kapalı");
-  $("micPower").setAttribute("aria-label", t(playing() ? "Gitar efektleri" : "Mikrofon efektleri"));
+  $("micPower").setAttribute("aria-label", t(playing() ? "Enstrüman efektleri" : "Mikrofon efektleri"));
   const input = $("micInput"), plugs = playing() ? [1, 2] : [1, 2, mic.BOTH];
   if (input.length !== plugs.length || input.lang !== lang) { input.lang = lang; input.replaceChildren(...plugs.map((n) => el("option", { value: n, textContent: n === mic.BOTH ? t("Stereo") : n }))); }
   input.value = m.input;
-  input.setAttribute("aria-label", $("inputName").textContent = t(playing() ? "Gitar girişi" : "Mikrofon girişi"));
+  input.setAttribute("aria-label", $("inputName").textContent = t(playing() ? "Enstrüman girişi" : "Mikrofon girişi"));
   $("lateBox").hidden = playing(); $("tune").hidden = !playing();
   $("tune").setAttribute("aria-pressed", tuning);
   $("mute").setAttribute("aria-pressed", tuning || !!m.mute); $("mute").disabled = tuning;
   $("mute").lastChild.textContent = t(tuning || m.mute ? "Susturuldu" : "Sustur");
   $("tuner").hidden = !tuning;
-  if (tuning && !tunerBox) { tunerBox = tunerView(() => true); $("tuner").replaceChildren(tunerBox, el("small", { textContent: t("Akort açıkken gitarını karşı taraf duymaz.") })); }
+  if (tuning && !tunerBox) { tunerBox = tunerView(() => true); $("tuner").replaceChildren(tunerBox, el("small", { textContent: t("Akort açıkken çaldığını karşı taraf duymaz.") })); }
   $("micProfiles").inert = $("chain").inert = tuning;
   drawListen();
   drawMicProfiles();
@@ -1311,8 +1318,9 @@ function openSettings(open) {
   else { $("settingsDialog").close(); $("settings").focus(); }
 }
 $("settings").onclick = () => openSettings(true);
+const OPEN = ":popover-open" + (CSS.supports("selector(select:open)") ? ", select:open" : "");
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || document.querySelector(":popover-open")) return; // an open menu closes first
+  if (e.key !== "Escape" || document.querySelector(OPEN)) return; // an open menu closes first
   if ($("settingsDialog").open) openSettings(false);
   else if (tuning) tune(false);
   $("phoneDialog").close();
@@ -1403,6 +1411,7 @@ for (const b of languages) b.onclick = () => {
   localStorage.setItem("lang", b.dataset.lang); setLanguage(b.dataset.lang);
   if (!$("notice").hidden) notice(...shown);
   drawUpdate();
+  tunerBox = null;
   if (st) { st.lang = lang; draw(); save(); }
 };
 setLanguage(localStorage.getItem("lang") ?? (navigator.language.startsWith("tr") ? "tr" : "en"));

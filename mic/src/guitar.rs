@@ -316,7 +316,8 @@ pub struct Tuner {
 }
 impl Tuner {
     pub fn new(rate: f32) -> Self {
-        Self { find: Detector::new(rate), rate }
+        // From a slack low C to a sharp E on a violin.
+        Self { find: Detector::between(50.0, 900.0, 0.04, rate), rate }
     }
 }
 impl Fx for Tuner {

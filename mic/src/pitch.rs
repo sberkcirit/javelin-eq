@@ -2,11 +2,9 @@
 
 use crate::dsp::{glide, Biquad, Fx, Line, Shape};
 
-const LOW: f32 = 65.0;
-const HIGH: f32 = 700.0;
-
 /// The pitch, by comparing the voice with itself a moment earlier (McLeod's method) at a low sample rate.
 pub struct Detector {
+    first: usize,
     cut: [Biquad; 2],
     every: usize,
     skip: usize,
@@ -22,11 +20,16 @@ pub struct Detector {
 }
 impl Detector {
     pub fn new(rate: f32) -> Self {
+        Self::between(65.0, 700.0, 0.024, rate)
+    }
+    /// For notes from `low` to `high` Hz. A longer `window` in seconds is steadier and slower.
+    pub fn between(low: f32, high: f32, window: f32, rate: f32) -> Self {
         let every = (rate / 12000.0).round().max(1.0) as usize;
         let slow = rate / every as f32;
-        let (longest, window) = ((slow / LOW) as usize + 2, (0.024 * slow) as usize);
+        let (longest, window) = ((slow / low) as usize + 2, (window * slow) as usize);
         let cut = Biquad::new(Shape::HighCut, 2200.0, 0.707, rate);
         Self {
+            first: (longest as f32 * low / high) as usize,
             cut: [cut.clone(), cut],
             every,
             skip: 0,
@@ -68,7 +71,7 @@ impl Detector {
             self.voiced = false;
             return;
         }
-        let first = (self.score.len() as f32 * LOW / HIGH) as usize;
+        let first = self.first;
         for lag in first - 1..longest {
             let past = &self.flat[longest - lag..len - lag];
             let (mut same, mut power) = (0.0, 0.0);
