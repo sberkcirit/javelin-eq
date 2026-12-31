@@ -2,6 +2,9 @@
 // test/lang.test.mjs fails if a text in index.html or app.js is missing here.
 export const EN = {
   // microphone
+  "Akort aleti hangi teli çaldığını kendi buluyor. Akordu tamam olan tel yeşil kalıyor.": "The tuner finds out which string you play. Strings that are in tune stay green.",
+  "Kalın": "Thick",
+  "İnce": "Thin",
   "+ düğmeleri artık hep sağda duruyor. Pedalları ve profilleri orta tuşa basılı tutarak ya da tekerlekle kaydırabilirsin.": "The + buttons now always stay on the right. Hold the middle mouse button or use the wheel to scroll the pedals and profiles.",
   "· Gitar": "· Guitar",
   "Gitarın kendi sayfası var. Pedalları sürükleyerek sıralıyor, kabinin önündeki mikrofonu tutup yerini değiştiriyorsun.": "The guitar has a page of its own. Drag the pedals into the order you like, and move the microphone in front of the cabinet.",

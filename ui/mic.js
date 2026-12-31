@@ -142,10 +142,20 @@ export function add(mic, type, after, guitar = false) {
 }
 export const place = (list, one, to) => list.filter((o) => o !== one).toSpliced(to, 0, one);
 export const move = (mic, f, to) => ({ ...mic, fx: place(mic.fx, f, to) });
-// The nearest note to a frequency, and how many hundredths of a half tone it is off.
-export function noteOf(hz) {
-  const n = 69 + 12 * Math.log2(hz / 440), near = Math.round(n);
-  return { name: NOTES[((near % 12) + 12) % 12], near, cents: (n - near) * 100 };
+export const STRINGS = [40, 45, 50, 55, 59, 64]; // E A D G B E, from thick to thin
+export const stringName = (k) => NOTES[STRINGS[k] % 12];
+// The string that was played and how far it is from its own note, which need not be the nearest one: a slack E is still an E.
+// `ringing`: the string heard just before; halfway between two strings it stays with that one.
+export function stringOf(hz, ringing) {
+  const n = 69 + 12 * Math.log2(hz / 440), away = (k) => Math.abs(n - STRINGS[k]) - (k === ringing ? 0.7 : 0);
+  const string = STRINGS.map((_, k) => k).reduce((a, b) => (away(b) < away(a) ? b : a));
+  return { string, cents: (n - STRINGS[string]) * 100 };
+}
+// Which strings are done: a string has to stay in tune, or out of it, for a moment before that changes.
+export function tuned(done, { string, cents }, held) {
+  const off = Math.abs(cents);
+  if (held < 400 || (off > 4 && off < 10) || done[string] === off <= 4) return done;
+  return done.with(string, off <= 4);
 }
 // Which of its kind it is, as in "Gate 2". Those with a name of their own are not counted.
 export const number = (mic, f) => mic.fx.filter((o) => o.type === f.type && !o.name).indexOf(f) + 1;

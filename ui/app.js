@@ -831,25 +831,30 @@ function tailView(f) {
   return view;
 }
 
-// The tuner: the note, and how far the string is from it.
+// The tuner: the string that was played, how far it is from its note, and which strings are done.
 function tunerView(ready) {
-  const needle = el("i"), note = el("b"), say = el("p", { role: "status" }), view = el("div", { className: "view tuner" }, note, el("div", { className: "scale" }, needle), say);
-  let last = null, heard = -Infinity;
+  const needle = el("i"), note = el("b"), say = el("p", { role: "status" }), strings = mic.STRINGS.map((_, k) => el("li", {}, el("i"), el("span", { textContent: mic.stringName(k) })));
+  const view = el("div", { className: "view tuner" }, note, el("div", { className: "scale" }, needle), say, el("div", { className: "strings" }, el("small", { textContent: t("Kalın") }), el("ol", {}, ...strings), el("small", { textContent: t("İnce") })));
+  let last = null, heard = -Infinity, since = 0, side = "", done = Array(strings.length).fill(false);
   const show = (text, state, name = "", cents = 0) => {
     note.textContent = name; if (say.textContent !== text) say.textContent = text;
     view.dataset.state = state; needle.style.left = 50 + eq.clamp(cents, [-50, 50]) + "%";
+    strings.forEach((li, k) => { li.classList.toggle("on", k === last?.string); li.classList.toggle("done", done[k]); });
   };
   view.hear = (hz, now = performance.now()) => {
-    if (!ready()) return show(t("Akort için efektleri aç."), "off");
+    if (!ready()) { last = null; return show(t("Akort için efektleri aç."), "off"); }
     if (hz > 0) {
-      const n = mic.noteOf(hz);
+      const ringing = now - heard < 400, n = mic.stringOf(hz, ringing ? last?.string : undefined);
       // Calm, but at once on another string.
-      last = last?.near === n.near && now - heard < 400 ? { ...n, cents: last.cents + (n.cents - last.cents) * 0.15 } : n;
+      last = ringing && last?.string === n.string ? { ...n, cents: last.cents + (n.cents - last.cents) * 0.15 } : n;
+      const place = last.string + (Math.abs(last.cents) > 4 ? "off" : "in");
+      if (!ringing || side !== place) { side = place; since = now; }
+      done = mic.tuned(done, last, now - since);
       heard = now;
     } else if (now - heard > 1500) last = null;
     if (!last) return show(t("Bir tel çal."), "off");
     const off = Math.abs(last.cents) > 4;
-    show(t(!off ? "Tamam" : last.cents < 0 ? "Teli sık" : "Teli gevşet"), off ? "wrong" : "right", last.name, last.cents);
+    show(t(!off ? "Tamam" : last.cents < 0 ? "Teli sık" : "Teli gevşet"), off ? "wrong" : "right", mic.stringName(last.string), last.cents);
   };
   view.hear(0);
   return view;
