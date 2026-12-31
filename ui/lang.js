@@ -2,6 +2,7 @@
 // test/lang.test.mjs fails if a text in index.html or app.js is missing here.
 export const EN = {
   // microphone
+  "+ düğmeleri artık hep sağda duruyor. Pedalları ve profilleri orta tuşa basılı tutarak ya da tekerlekle kaydırabilirsin.": "The + buttons now always stay on the right. Hold the middle mouse button or use the wheel to scroll the pedals and profiles.",
   "· Gitar": "· Guitar",
   "Gitarın kendi sayfası var. Pedalları sürükleyerek sıralıyor, kabinin önündeki mikrofonu tutup yerini değiştiriyorsun.": "The guitar has a page of its own. Drag the pedals into the order you like, and move the microphone in front of the cabinet.",
   "Mikrofon ve gitar aynı anda çalışıyor. Biri 1. girişte, öteki 2. girişte; ayarları ve profilleri ayrı.": "The microphone and the guitar work at the same time, one on input 1 and the other on input 2, each with its own settings and profiles.",

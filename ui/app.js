@@ -457,15 +457,34 @@ function drawMicProfiles() {
     if (naming !== p.id) sortable(card, chip, { list: box, across: true, rows: () => [...box.querySelectorAll(".card")], place: (at) => { setMic(mic.arrange(voice(), p.id, at)); focusAt(box.querySelectorAll(".chip"), at); } });
     return card;
   });
-  chips.push(el("button", { id: "newProfile", "aria-label": t("Yeni profil"), popoverTargetElement: $("presetMenu") }, el("i")));
   const left = box.scrollLeft;
   box.replaceChildren(...chips);
   box.scrollLeft = left;
   const used = box.querySelector(".card:has(.used)");
   if (used && m.profile !== lastProfile) used.scrollIntoView({ block: "nearest", inline: "center" });
   lastProfile = m.profile;
+  fade(box);
 }
-$("micProfiles").addEventListener("wheel", (e) => { if (!e.deltaX) $("micProfiles").scrollLeft += e.deltaY; }, { passive: true });
+// A row that goes on past an end fades out there.
+function fade(row) {
+  row.style.setProperty("--before", Math.min(28, row.scrollLeft) + "px");
+  row.style.setProperty("--after", eq.clamp(row.scrollWidth - row.clientWidth - row.scrollLeft, [0, 28]) + "px");
+}
+// The rows of profiles and pedals move with the wheel, and with the middle button held down.
+for (const row of [$("micProfiles"), $("effects")]) {
+  const across = () => row.id === "micProfiles" || playing();
+  let from = null;
+  row.addEventListener("scroll", () => fade(row), { passive: true });
+  new ResizeObserver(() => fade(row)).observe(row);
+  row.addEventListener("wheel", (e) => { if (!e.deltaX && across()) row.scrollLeft += e.deltaY; }, { passive: true });
+  row.addEventListener("mousedown", (e) => { if (e.button === 1 && across()) e.preventDefault(); }); // not the browser's own scrolling
+  row.addEventListener("pointerdown", (e) => {
+    if (e.button !== 1 || !across()) return;
+    from = { x: e.clientX, left: row.scrollLeft }; row.setPointerCapture(e.pointerId); row.classList.add("held");
+  });
+  row.addEventListener("pointermove", (e) => { if (from) row.scrollLeft = from.left + from.x - e.clientX; });
+  for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) row.addEventListener(end, () => { from = null; row.classList.remove("held"); });
+}
 function startNaming(what) { if (blocked(mic.profiles(voice()).find((p) => p.id === what) ?? mic.inUse(voice()))) return; naming = what; drawMic(); const input = document.querySelector("#micBody .naming"); input?.focus(); input?.select(); }
 const chooseMicProfile = (id) => { if (id !== voice().profile) otherEffects((m) => mic.choose(m, id)); };
 function otherEffects(change) {
@@ -953,10 +972,12 @@ function drawMic() {
     });
     return row;
   });
-  if (m.fx.length < mic.MOST) rows.push(el("button", { id: "addEffect", popoverTargetElement: $("effectMenu") }, el("i"), el("span", { textContent: t(playing() ? "Pedal ekle" : "Efekt ekle") })));
+  $("addEffect")?.remove();
+  const add = m.fx.length < mic.MOST ? [el("button", { id: "addEffect", popoverTargetElement: $("effectMenu") }, el("i"), el("span", { textContent: t(playing() ? "Pedal ekle" : "Efekt ekle") }))] : [];
+  if (playing()) list.after(...add); else rows.push(...add);
   const left = list.scrollLeft;
   list.replaceChildren(...rows);
-  list.scrollLeft = left;
+  list.scrollLeft = left; fade(list);
   $("effectMenu").replaceChildren(...(playing() ? mic.PEDALS : mic.GROUPS).map(([group, types]) => el("div", { role: "group", "aria-label": t(group) }, el("small", { textContent: t(group) }), ...types.map((type) => el("button", { onclick: () => {
     $("effectMenu").hidePopover();
     if (blocked()) return;

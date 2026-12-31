@@ -6,6 +6,8 @@ Windows için sade bir kulaklık EQ programı. Kulaklığını seçersin, EQ ark
 
 Mikrofonuna da efekt ekleyebilir: gate, EQ, compressor, delay, reverb, autotune ve daha fazlası. Gitar için amfi, pedallar ve akort aleti de var. *It can also put effects on your microphone: gate, EQ, compressor, delay, reverb, autotune and more, plus an amp, pedals and a tuner for guitar.*
 
+Focusrite ses kartıyla geliştirildi ve denendi. Equalizer APO’nun desteklediği başka kartlarda da çalışması beklenir, ama onlarda denenmedi. Mikrofonla gitarı aynı anda kullanmak için iki girişli bir ses kartı gerekir. *Developed and tested with a Focusrite audio interface. Other devices that Equalizer APO supports should work too, but have not been tested. Using a microphone and a guitar at the same time needs an interface with two inputs.*
+
 ## Kurulum / Install
 
 1. [Equalizer APO](https://sourceforge.net/projects/equalizerapo/)’yu kur, kulaklığının takılı olduğu çıkışı işaretle. *Install Equalizer APO and tick the output your headphones use.*
