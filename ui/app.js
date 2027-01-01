@@ -54,7 +54,7 @@ function save() {
   if (st.mic) st.mic = mic.keep(st.mic);
   if (st.guitar) st.guitar = mic.keep(st.guitar);
   record();
-  if (listening) invoke("mic_update", heard()).catch(() => {});
+  if (listening || (st.mic && plugin)) invoke("mic_update", heard()).catch(() => {});
   quiet = performance.now() + 500; clip(false);
   dirty = true;
   clearTimeout(timer);

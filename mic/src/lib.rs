@@ -55,6 +55,10 @@ struct Plugin {
     settings: Vec<u8>,
     chain: Option<Chain>,
     levels: Option<Levels>,
+    stereo: bool,
+    /// The number of the last settings from the app's window, and the chain before those with how much of it is left.
+    seen: u32,
+    old: Option<(Chain, f32)>,
 }
 
 unsafe fn plugin<'a>(e: *mut Effect) -> &'a mut Plugin {
@@ -71,12 +75,13 @@ unsafe extern "C" fn dispatcher(e: *mut Effect, op: i32, _index: i32, value: isi
             }
             0 => p.levels = Levels::beside_this_dll(),
             10 => p.rate = opt,
-            // On and off. Everything that needs memory happens here, never while sound is running.
+            // On and off. What needs memory happens here; while sound is running only for a moment when a knob is turned.
             12 => {
-                p.chain = None;
+                (p.chain, p.old) = (None, None);
                 if value != 0 {
-                    let stereo = (p.host)(e, HOST_PIN_CONNECTED, 1, 0, null_mut(), 0.0) == 0;
-                    p.chain = Some(Chain::new(&String::from_utf8_lossy(&p.settings), p.rate, stereo));
+                    p.stereo = (p.host)(e, HOST_PIN_CONNECTED, 1, 0, null_mut(), 0.0) == 0;
+                    p.chain = Some(Chain::new(&String::from_utf8_lossy(&p.settings), p.rate, p.stereo));
+                    p.seen = p.levels.as_ref().map_or(0, Levels::told); // those before came with the file
                 }
             }
             23 if !ptr.is_null() => {
@@ -108,8 +113,24 @@ unsafe extern "C" fn process(e: *mut Effect, input: *mut *mut f32, output: *mut 
     let run = AssertUnwindSafe(|| {
         let Some(chain) = &mut p.chain else { return false };
         let _fast = dsp::NoDenormals::new();
+        if p.old.is_none() {
+            if let Some(settings) = p.levels.as_ref().and_then(|l| l.news(&mut p.seen)) {
+                let mut new = Chain::new(&settings, p.rate, p.stereo);
+                new.keep(chain);
+                p.old = Some((std::mem::replace(chain, new), 1.0));
+            }
+        }
+        let step = 100.0 / p.rate.max(8000.0); // from one to the other in 10 ms
         for k in 0..n {
-            let y = chain.run(*i[0].add(k), *i[1].add(k));
+            let (left, right) = (*i[0].add(k), *i[1].add(k));
+            let mut y = chain.run(left, right);
+            if let Some((old, much)) = &mut p.old {
+                y += (old.run(left, right) - y) * *much;
+                *much -= step;
+                if *much <= 0.0 {
+                    p.old = None;
+                }
+            }
             *o[0].add(k) = y;
             *o[1].add(k) = y;
         }
@@ -122,7 +143,7 @@ unsafe extern "C" fn process(e: *mut Effect, input: *mut *mut f32, output: *mut 
     });
     // Without a chain, or after a bug in one, the voice passes through untouched.
     if !catch_unwind(run).unwrap_or(false) {
-        p.chain = None;
+        (p.chain, p.old) = (None, None);
         for c in 0..2 {
             std::ptr::copy(i[c], o[c], n);
         }
@@ -138,7 +159,7 @@ unsafe extern "C" fn get_parameter(_: *mut Effect, _: i32) -> f32 {
 /// Called by the host with its own callback.
 #[no_mangle]
 pub unsafe extern "C" fn VSTPluginMain(host: Host) -> *mut Effect {
-    let plugin = Box::new(Plugin { host, rate: 48000.0, settings: vec![], chain: None, levels: None });
+    let plugin = Box::new(Plugin { host, rate: 48000.0, settings: vec![], chain: None, levels: None, stereo: false, seen: 0, old: None });
     Box::into_raw(Box::new(Effect {
         magic: MAGIC,
         dispatcher,

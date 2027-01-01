@@ -1,9 +1,12 @@
 //! The effects that work on one sample at a time. All levels are peak levels in full scale.
 
-use std::{arch::x86_64::*, f64::consts::PI};
+use std::{any::Any, arch::x86_64::*, f64::consts::PI};
 
-pub trait Fx: Send {
+pub trait Fx: Send + Any {
     fn run(&mut self, x: f32) -> f32;
+    /// Goes on from where `old`, the same effect with other settings, is now: with its echoes, its levels
+    /// and so on. Without this, turning a knob would start the sound anew at every step. Needs no memory.
+    fn keep(&mut self, _old: &dyn Any) {}
     /// How many samples ago what comes out now went in.
     fn late(&self) -> f32 {
         0.0
@@ -13,6 +16,66 @@ pub trait Fx: Send {
         None
     }
 }
+
+/// What an effect remembers of the sound so far. Its settings are not a part of that.
+pub trait Part {
+    fn carry(&mut self, old: &Self);
+}
+macro_rules! plain { ($($t:ty)*) => { $(impl Part for $t { #[inline] fn carry(&mut self, old: &Self) { *self = *old; } })* } }
+plain!(f32 f64 bool u32 u64 usize);
+impl<T: Part, const N: usize> Part for [T; N] {
+    fn carry(&mut self, old: &Self) {
+        self.iter_mut().zip(old).for_each(|(a, b)| a.carry(b));
+    }
+}
+/// Another number of parts belongs to something else, and starts anew.
+impl<T: Part> Part for Vec<T> {
+    fn carry(&mut self, old: &Self) {
+        if self.len() == old.len() {
+            self.iter_mut().zip(old).for_each(|(a, b)| a.carry(b));
+        }
+    }
+}
+impl<T: Part> Part for Option<T> {
+    fn carry(&mut self, old: &Self) {
+        if let (Some(a), Some(b)) = (self, old) {
+            a.carry(b);
+        }
+    }
+}
+impl<A: Part, B: Part> Part for (A, B) {
+    fn carry(&mut self, old: &Self) {
+        self.0.carry(&old.0);
+        self.1.carry(&old.1);
+    }
+}
+impl<A: Part, B: Part, C: Part> Part for (A, B, C) {
+    fn carry(&mut self, old: &Self) {
+        self.0.carry(&old.0);
+        self.1.carry(&old.1);
+        self.2.carry(&old.2);
+    }
+}
+/// The fields that are remembered.
+macro_rules! part {
+    ($t:ty: $($field:tt)*) => {
+        impl $crate::dsp::Part for $t {
+            fn carry(&mut self, old: &Self) {
+                $($crate::dsp::Part::carry(&mut self.$field, &old.$field);)*
+            }
+        }
+    };
+}
+macro_rules! keeps {
+    () => {
+        fn keep(&mut self, old: &dyn std::any::Any) {
+            if let Some(old) = old.downcast_ref::<Self>() {
+                $crate::dsp::Part::carry(self, old);
+            }
+        }
+    };
+}
+pub(crate) use {keeps, part};
 
 /// Very small numbers are slow to calculate with. This rounds them to zero until dropped.
 pub struct NoDenormals(u32);
@@ -94,7 +157,9 @@ impl Biquad {
         Self { c: [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0], s: [0.0; 2] }
     }
 }
+part!(Biquad: s);
 impl Fx for Biquad {
+    keeps!();
     #[inline]
     fn run(&mut self, x: f32) -> f32 {
         let (x, [b0, b1, b2, a1, a2]) = (x as f64, self.c);
@@ -109,6 +174,7 @@ pub struct Follower {
     level: f32,
     fall: f32,
 }
+part!(Follower: level);
 impl Follower {
     pub fn new(ms: f32, rate: f32) -> Self {
         Self { level: 0.0, fall: 1.0 - glide(ms, rate) }
@@ -145,7 +211,9 @@ impl Gate {
         }
     }
 }
+part!(Gate: level left gain);
 impl Fx for Gate {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         let level = self.level.run(x);
         if level > self.open || (self.left > 0 && level > self.close) {
@@ -174,7 +242,9 @@ impl Eq {
         Self(cut.into_iter().chain(bands).collect())
     }
 }
+part!(Eq: 0);
 impl Fx for Eq {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         self.0.iter_mut().fold(x, |x, b| b.run(x))
     }
@@ -208,7 +278,9 @@ impl DeEsser {
         }
     }
 }
+part!(DeEsser: detect low hiss all gain);
 impl Fx for DeEsser {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         let hiss = self.detect.iter_mut().fold(x, |x, b| b.run(x));
         let (hiss, all) = (self.hiss.run(hiss), self.all.run(x));
@@ -241,7 +313,9 @@ impl Compressor {
         }
     }
 }
+part!(Compressor: level cut);
 impl Fx for Compressor {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         const KNEE: f32 = 8.0;
         let over = db(self.level.run(x)) - self.threshold;
@@ -288,7 +362,9 @@ impl Multiband {
         }
     }
 }
+part!(Multiband: low rest turn mid high bands);
 impl Fx for Multiband {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         let through = |b: &mut [Biquad; 2], x: f32| b.iter_mut().fold(x, |x, b| b.run(x));
         let (low, rest) = (through(&mut self.low, x), through(&mut self.rest, x));
@@ -341,7 +417,9 @@ impl Distortion {
         }
     }
 }
+part!(Distortion: before clip after held phase);
 impl Fx for Distortion {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         let y = self.before.iter_mut().fold(x, |x, b| b.run(x));
         let y = if let Some(clip) = &mut self.clip {
@@ -378,7 +456,14 @@ impl Saturator {
         Self { drive, level: 0.25 / (0.25 * drive).tanh(), bias, last: (bias, bias.cosh().ln()) }
     }
 }
+impl Part for Saturator {
+    fn carry(&mut self, old: &Self) {
+        let x = (old.last.0 - old.bias) / old.drive * self.drive + self.bias; // the same sample, driven as here
+        self.last = (x, x.abs() + (-2.0 * x.abs()).exp().ln_1p() - std::f64::consts::LN_2);
+    }
+}
 impl Fx for Saturator {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         let x = x as f64 * self.drive + self.bias;
         let area = x.abs() + (-2.0 * x.abs()).exp().ln_1p() - std::f64::consts::LN_2; // of tanh
@@ -393,6 +478,21 @@ impl Fx for Saturator {
 pub struct Line {
     buf: Vec<f32>,
     at: usize,
+}
+impl Part for Line {
+    /// A longer or shorter one takes the latest samples that fit.
+    fn carry(&mut self, old: &Self) {
+        let (own, other) = (self.buf.len() - 1, old.buf.len() - 1);
+        if own == other {
+            self.buf.copy_from_slice(&old.buf);
+            self.at = old.at;
+            return;
+        }
+        self.at = own;
+        for k in 0..=own.min(other) {
+            self.buf[own - k] = old.buf[old.at.wrapping_sub(k) & other];
+        }
+    }
 }
 impl Line {
     pub fn new(samples: f32) -> Self {
@@ -425,7 +525,9 @@ impl Chorus {
         Self { line: Line::new(0.04 * rate), rate, phase: [0.0, 0.4], wet: amount * 0.8 }
     }
 }
+part!(Chorus: line phase);
 impl Fx for Chorus {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         self.line.push(x);
         let mut wet = 0.0;
@@ -458,7 +560,9 @@ impl Delay {
         }
     }
 }
+part!(Delay: line tone);
 impl Fx for Delay {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         let echo = self.line.read(self.time - 1.0); // read before the push, so one sample older
         let back = self.tone.iter_mut().fold(x + echo * self.feedback, |x, b| b.run(x));
@@ -488,7 +592,9 @@ impl Reverb {
         }
     }
 }
+part!(Reverb: combs passes);
 impl Fx for Reverb {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         let mut wet = 0.0;
         for (buf, at, low) in &mut self.combs {
@@ -528,7 +634,9 @@ impl Robot {
         Self { bands: bands.collect(), smooth: glide(6.0, rate), phase: 0.0, step: hz / rate, noise: 1, wet }
     }
 }
+part!(Robot: bands phase noise);
 impl Fx for Robot {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         self.phase += self.step;
         let mut saw = 2.0 * self.phase - 1.0;
@@ -582,7 +690,19 @@ impl Limiter {
         }
     }
 }
+impl Part for Limiter {
+    fn carry(&mut self, old: &Self) {
+        if self.line.len() == old.line.len() {
+            self.line.carry(&old.line);
+            self.gains.carry(&old.gains);
+            self.least.clear(); // has the room already
+            self.least.extend(&old.least);
+            (self.sum, self.at, self.now, self.held) = (old.sum, old.at, old.now, old.held);
+        }
+    }
+}
 impl Fx for Limiter {
+    keeps!();
     fn late(&self) -> f32 {
         self.line.len() as f32
     }

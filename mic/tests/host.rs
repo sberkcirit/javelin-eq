@@ -59,16 +59,57 @@ fn works_through_the_plugin_interface() {
             assert!((db - want).abs() < 1.2, "{settings:?}: {db}");
             let (now, tops) = shared.take();
             assert_eq!(now, beat.wrapping_add(100));
-            beat = now;
             assert!((1.4..1.7).contains(&tops.late[0]), "{tops:?}");
             assert!((tops.ends[0][0] - 0.316).abs() < 0.01 && tops.ends[0][1] > 0.0, "{tops:?}");
             if settings.starts_with("comp") {
                 assert!((tops.stages[0][0] - 0.316).abs() < 0.01 && tops.stages[1] == [0.0; 2], "{tops:?}");
             }
+            // Other settings from the window are heard without a new start, in between and at the end.
+            let mut play = |blocks: i32| {
+                let mut top = 0f32;
+                for block in 0..blocks {
+                    a.iter_mut().enumerate().for_each(|(i, v)| *v = 0.316 * ((block * 480 + i as i32) as f32 * 0.0654).sin());
+                    let mut input = [a.as_mut_ptr(), b.as_mut_ptr()];
+                    let mut output = [a.as_mut_ptr(), c.as_mut_ptr()];
+                    process(e, input.as_mut_ptr(), output.as_mut_ptr(), 480);
+                    top = if block + 5 > blocks { a.iter().fold(top, |m, v| m.max(v.abs())) } else { 0.0 };
+                }
+                20.0 * top.log10()
+            };
+            for want in [-16.0, -22.0, -16.0] {
+                shared.tell(&format!("vol {}", want + 10.0));
+                let db = play(20);
+                assert!((db - want).abs() < 0.3, "told {want}: {db}");
+            }
+            beat = shared.take().0;
             op(72, 0, null_mut(), 0.0);
             op(12, 0, null_mut(), 0.0);
             op(1, 0, null_mut(), 0.0);
             FreeLibrary(module);
         }
     }
+}
+
+#[test]
+fn settings_arrive_whole() {
+    use javelin_mic::levels::Levels;
+    let path = std::env::temp_dir().join(format!("javelin-told-{}.bin", std::process::id()));
+    let (app, plugin) = (Levels::create(&path).unwrap(), Levels::open(&path).unwrap());
+    let mut seen = plugin.told();
+    assert_eq!(plugin.news(&mut seen), None);
+    app.tell("gate -50\ncomp");
+    assert_eq!(plugin.news(&mut seen).as_deref(), Some("gate -50\ncomp"));
+    assert_eq!(plugin.news(&mut seen), None); // once is enough
+    app.tell(&"x".repeat(9000)); // too long: left to the file
+    assert_eq!(plugin.news(&mut seen), None);
+    std::thread::scope(|s| {
+        s.spawn(move || (0..20000).for_each(|i| app.tell(&["a", "b", "c"][i % 3].repeat(1 + i % 5000))));
+        for _ in 0..20000 {
+            if let Some(text) = plugin.news(&mut seen) {
+                assert!(text.bytes().all(|b| b == text.as_bytes()[0]), "a mixture");
+            }
+        }
+    });
+    drop(plugin);
+    std::fs::remove_file(path).unwrap();
 }

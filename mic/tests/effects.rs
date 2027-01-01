@@ -555,3 +555,48 @@ fn boost_microphone_place_and_spring() {
     println!("arrives after {:.1} ms at 500 Hz, {:.1} ms at 3 kHz", arrives(500.0), arrives(3000.0));
     assert!(arrives(3000.0) > arrives(500.0) + 1.0);
 }
+
+/// Another chain every 20 ms, as while a knob is turned, each going on from the one before.
+fn turned(settings: impl Fn(f32) -> String, x: &[f32]) -> Vec<f32> {
+    let mut c = Chain::new(&settings(0.0), RATE, false);
+    x.iter().enumerate().map(|(i, v)| {
+        if i > 0 && i % 960 == 0 {
+            let mut new = Chain::new(&settings(i as f32 / x.len() as f32), RATE, false);
+            new.keep(&c);
+            c = new;
+        }
+        c.run(*v, 0.0)
+    }).collect()
+}
+
+#[test]
+fn every_effect_goes_on_while_a_knob_is_turned() {
+    let x = voice(|t| 130.0 + 20.0 * (3.0 * t).sin(), 0.5, 1.5);
+    let single = ALL.lines().chain(GUITAR.lines()).chain(["dist 0 0.6", "dist 2 0.6", "tune 0.8 3", "amp 0 0.3 0.5 0.5 0.5", "vol 12"]).map(String::from);
+    for s in single.chain([ALL.into(), GUITAR.into(), "comp -30 4 6\nreverb 0.6 0.4\ncomp -10 2 0".into()]) {
+        // With the knob back where it was nothing may differ from a sound that was never touched.
+        let (steady, kept) = (run(&s, &x), turned(|_| s.clone(), &x));
+        let off = steady.iter().zip(&kept).fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+        assert!(off < 1e-3, "{s}: {off}");
+    }
+}
+
+#[test]
+fn turning_the_reverb_is_heard_at_once() {
+    let mut x = voice(|_| 150.0, 0.5, 2.0);
+    x.iter_mut().skip(72000).for_each(|v| *v = 0.0); // the voice stops while the knob goes on turning
+    let echo = |y: &[f32]| rms(&y[76800..86400]);
+    let s = |wet: f32| format!("reverb 0.6 {wet:.3}");
+    let (low, high) = (echo(&run(&s(0.1), &x)), echo(&run(&s(0.5), &x)));
+    let up = echo(&turned(|t| s(0.1 + 0.4 * t), &x)); // at 0.42 to 0.46 there
+    println!("echo at 0.1 {low:.5}, at 0.5 {high:.5}, turned up {up:.5}");
+    assert!(up > high * 0.75 && up < high && low < high * 0.25);
+    // Other lengths of delay keep the echoes too, and an effect that is added leaves the others alone.
+    assert!(echo(&turned(|t| format!("delay {} 0.6 0.4", 300 + (100.0 * t) as i32), &x)) > 0.3 * echo(&run("delay 350 0.6 0.4", &x)));
+    let added = turned(|t| if t < 0.7 { s(0.5) } else { format!("eq 0 0 9000 1 1\n{}", s(0.5)) }, &x);
+    assert!(echo(&added) > 0.8 * high);
+    for (i, k) in ["comp -30 K 6", "warm 0.K", "eq 0 0 900 K 1", "amp 1 0.K 0.5 0.5 0.5", "gate -5K", "chorus 0.K"].iter().enumerate() {
+        let y = turned(|t| k.replace('K', &(1 + (8.0 * t) as i32).to_string()), &x);
+        assert!(y.iter().all(|v| v.is_finite() && v.abs() <= CEILING), "{i}");
+    }
+}

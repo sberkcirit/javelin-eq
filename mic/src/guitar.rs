@@ -6,6 +6,11 @@ use std::f32::consts::TAU;
 /// One after the other.
 pub struct Series(Vec<Box<dyn Fx>>);
 impl Fx for Series {
+    fn keep(&mut self, old: &dyn std::any::Any) {
+        if let Some(old) = old.downcast_ref::<Self>().filter(|o| o.0.len() == self.0.len()) {
+            self.0.iter_mut().zip(&old.0).for_each(|(a, b)| a.keep(&**b));
+        }
+    }
     #[inline]
     fn run(&mut self, x: f32) -> f32 {
         self.0.iter_mut().fold(x, |x, f| f.run(x))
@@ -117,7 +122,9 @@ impl Walls {
         Self { line: Line::new(0.008 * rate), taps, dull: Biquad::new(Shape::HighCut, 3200.0, 0.707, rate) }
     }
 }
+part!(Walls: line dull);
 impl Fx for Walls {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         self.line.push(x);
         let back = self.taps.iter().map(|&(at, level)| self.line.read(at) * level).sum();
@@ -140,6 +147,7 @@ struct Coil {
     bends: Vec<(Vec<f32>, usize)>,
     dull: Biquad,
 }
+part!(Coil: line bends dull);
 impl Spring {
     pub fn new(size: f32, wet: f32, rate: f32) -> Self {
         let seconds = 1.0 + 3.0 * size;
@@ -155,7 +163,9 @@ impl Spring {
         }
     }
 }
+part!(Spring: springs before after);
 impl Fx for Spring {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         let hit = self.before.iter_mut().fold(x, |x, f| f.run(x));
         let sum = self.springs.iter_mut().map(|c| c.run(hit)).sum();
@@ -199,7 +209,9 @@ impl Wah {
         Self { level: Follower::new(60.0, rate), open: 0.0, sense: gain(8.0 + 28.0 * sense), wet, rate, up: glide(12.0, rate), down: glide(110.0, rate), s: [0.0; 2] }
     }
 }
+part!(Wah: level open s);
 impl Fx for Wah {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         let want = (self.level.run(x) * self.sense).min(1.0);
         self.open += (want - self.open) * if want > self.open { self.up } else { self.down };
@@ -218,6 +230,7 @@ struct Sway {
     phase: f32,
     step: f32,
 }
+part!(Sway: phase);
 impl Sway {
     fn new(hz: f32, rate: f32) -> Self {
         Self { phase: 0.0, step: hz / rate }
@@ -236,7 +249,9 @@ impl Tremolo {
         Self(Sway::new(hz, rate), depth)
     }
 }
+part!(Tremolo: 0);
 impl Fx for Tremolo {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         x * (1.0 - self.1 * (0.5 + 0.5 * self.0.next()))
     }
@@ -254,7 +269,9 @@ impl Phaser {
         Self { sway: Sway::new(hz, rate), s: [0.0; 6], last: 0.0, wet: amount, rate }
     }
 }
+part!(Phaser: sway s last);
 impl Fx for Phaser {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         let hz = 700.0 * 3f32.powf(self.sway.next());
         let t = (std::f32::consts::PI * (hz / self.rate).min(0.45)).tan();
@@ -281,7 +298,9 @@ impl Flanger {
         Self { sway: Sway::new(hz, rate), line: Line::new(0.012 * rate), wet: amount, ms: rate / 1000.0 }
     }
 }
+part!(Flanger: sway line);
 impl Fx for Flanger {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         let y = self.line.read((0.8 + 2.2 * (1.0 + self.sway.next())) * self.ms);
         self.line.push(x + y * 0.6 * self.wet);
@@ -301,7 +320,9 @@ impl Octave {
         Self { find: Detector::new(rate), shift: Shifter::new(rate), soft: Biquad::new(Shape::HighCut, 1200.0, 0.707, rate), wet }
     }
 }
+part!(Octave: find shift soft);
 impl Fx for Octave {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         self.find.run(x);
         let low = self.shift.run(x, 0.5, self.find.period);
@@ -320,7 +341,9 @@ impl Tuner {
         Self { find: Detector::between(50.0, 900.0, 0.04, rate), rate }
     }
 }
+part!(Tuner: find);
 impl Fx for Tuner {
+    keeps!();
     fn run(&mut self, x: f32) -> f32 {
         self.find.run(x);
         x

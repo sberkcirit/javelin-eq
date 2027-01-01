@@ -1,6 +1,6 @@
 //! Finds the pitch of a voice and changes it, for autotune and for a deeper or higher voice.
 
-use crate::dsp::{glide, Biquad, Fx, Line, Shape};
+use crate::dsp::{glide, keeps, part, Biquad, Fx, Line, Shape};
 
 /// The pitch, by comparing the voice with itself a moment earlier (McLeod's method) at a low sample rate.
 pub struct Detector {
@@ -18,6 +18,7 @@ pub struct Detector {
     pub period: f32,
     pub voiced: bool,
 }
+part!(Detector: cut skip ring at wait period voiced);
 impl Detector {
     pub fn new(rate: f32) -> Self {
         Self::between(65.0, 700.0, 0.024, rate)
@@ -108,6 +109,7 @@ pub struct Shifter {
     near: f32,
     far: f32,
 }
+part!(Shifter: line back old fade);
 impl Shifter {
     pub fn new(rate: f32) -> Self {
         let fade = 0.005 * rate;
@@ -153,7 +155,9 @@ impl Pitch {
         Self { find: Detector::new(rate), shift: Shifter::new(rate), ratio: 2f32.powf(semitones.clamp(-12.0, 12.0) / 12.0) }
     }
 }
+part!(Pitch: find shift);
 impl Fx for Pitch {
+    keeps!();
     fn late(&self) -> f32 {
         self.shift.back
     }
@@ -200,7 +204,10 @@ impl Tune {
         near.map_or(1.0, |n| 2f32.powf((n as f32 - note) * self.amount / 12.0))
     }
 }
+// Not what it has `seen`, so that another key is used at once.
+part!(Tune: find shift ratio want);
 impl Fx for Tune {
+    keeps!();
     fn late(&self) -> f32 {
         self.shift.back
     }

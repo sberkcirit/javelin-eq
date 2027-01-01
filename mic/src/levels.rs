@@ -1,5 +1,7 @@
 //! How loud the voice is at each effect, shared between the plug-in inside the Windows audio engine
 //! and the app's window. Both map the same small file; the plug-in only writes to memory.
+//! The other way the app tells the settings while a knob is being turned: Equalizer APO hears of them
+//! only through its file, and then starts all effects anew.
 
 use std::{
     ffi::c_void,
@@ -8,7 +10,7 @@ use std::{
     os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
     ptr::null,
-    sync::atomic::{AtomicU32, Ordering::Relaxed},
+    sync::atomic::{fence, AtomicU32, Ordering::{Acquire, Relaxed, Release}},
 };
 
 #[link(name = "kernel32")]
@@ -22,10 +24,11 @@ extern "system" {
 }
 
 /// Another name whenever `Shared` changes: an older plug-in may still have the old one open.
-pub const FILE: &str = "javelin-mic-levels-5.bin";
+pub const FILE: &str = "javelin-mic-levels-6.bin";
 /// As many effects as the window lets you add for one input (MOST in ui/mic.js).
 pub const LIST: usize = 16;
 pub const STAGES: usize = 2 * LIST;
+const WORDS: usize = 2048; // of four letters: more than the longest settings
 
 /// The highest samples since the window last looked, as bits of an f32. Those of numbers that are
 /// not negative sort like the numbers.
@@ -36,6 +39,10 @@ struct Shared {
     notes: [AtomicU32; 2],
     ends: [[AtomicU32; 2]; 2],
     stages: [[AtomicU32; 2]; STAGES],
+    /// Goes up by two with every new text, and is odd while that is being written.
+    told: AtomicU32,
+    length: AtomicU32,
+    text: [AtomicU32; WORDS],
 }
 const SIZE: usize = size_of::<Shared>();
 
@@ -107,6 +114,42 @@ impl Levels {
         s.stages.iter().flatten().zip(tops.stages.iter().flatten()).for_each(|(to, x)| top(to, *x));
         s.late.iter().zip(tops.late).chain(s.notes.iter().zip(tops.notes)).for_each(|(to, hz)| to.store(hz.to_bits(), Relaxed));
         s.beat.fetch_add(1, Relaxed);
+    }
+    /// Tells the plug-in other settings. For one writer at a time.
+    pub fn tell(&self, settings: &str) {
+        let s = self.shared();
+        let bytes = settings.as_bytes();
+        if bytes.len() > WORDS * 4 {
+            return; // these come with the file
+        }
+        let words = bytes.chunks(4).map(|c| u32::from_le_bytes(std::array::from_fn(|i| c.get(i).copied().unwrap_or(0))));
+        let told = s.told.load(Relaxed) & !1; // odd when the app ended in the middle of it
+        s.told.store(told | 1, Relaxed);
+        fence(Release);
+        s.length.store(bytes.len() as u32, Relaxed);
+        words.zip(&s.text).for_each(|(a, b)| b.store(a, Relaxed));
+        s.told.store(told.wrapping_add(2), Release);
+    }
+    /// The number of the settings told last.
+    pub fn told(&self) -> u32 {
+        self.shared().told.load(Relaxed)
+    }
+    /// The settings, when there are others than those with the number `seen`. Never waits.
+    pub fn news(&self, seen: &mut u32) -> Option<String> {
+        let s = self.shared();
+        let told = s.told.load(Acquire);
+        if told == *seen || told & 1 == 1 {
+            return None;
+        }
+        let length = (s.length.load(Relaxed) as usize).min(WORDS * 4);
+        let mut bytes: Vec<u8> = s.text[..length.div_ceil(4)].iter().flat_map(|w| w.load(Relaxed).to_le_bytes()).collect();
+        fence(Acquire);
+        if s.told.load(Relaxed) != told {
+            return None; // newer ones are on their way
+        }
+        *seen = told;
+        bytes.truncate(length);
+        String::from_utf8(bytes).ok()
     }
     /// What came in since the last time, and a number that moves while the plug-in runs.
     pub fn take(&self) -> (u32, Tops) {

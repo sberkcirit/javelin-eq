@@ -4,6 +4,7 @@ use crate::{
     levels::{Tops, LIST},
     pitch::{Pitch, Tune},
 };
+use std::any::Any;
 
 /// The effects in the order they are listed, one a line: its name, then its numbers. `input` says
 /// what they run on and how loud it goes in; a second one starts another list, and the two voices are
@@ -94,6 +95,24 @@ impl Chain {
             voices.last_mut().unwrap().fx.push(effect);
         }
         Self { voices, limiter: Limiter::new(rate), rate, tops: Tops::default() }
+    }
+    /// Goes on from where `old` is, so that only what was changed sounds different. Needs no memory.
+    pub fn keep(&mut self, old: &Self) {
+        if self.rate != old.rate {
+            return;
+        }
+        for (voice, old) in self.voices.iter_mut().zip(&old.voices) {
+            for i in 0..voice.fx.len() {
+                // The same one of its kind: others may have been added, taken away or moved.
+                let kind = |f: &Box<dyn Fx>| (&**f as &dyn Any).type_id();
+                let own = kind(&voice.fx[i]);
+                let nth = voice.fx[..i].iter().filter(|f| kind(f) == own).count();
+                if let Some(old) = old.fx.iter().filter(|f| kind(f) == own).nth(nth) {
+                    voice.fx[i].keep(&**old);
+                }
+            }
+        }
+        self.limiter.keep(&old.limiter);
     }
     /// How long each voice takes through all of it just now, in ms.
     pub fn late(&self) -> [f32; 2] {

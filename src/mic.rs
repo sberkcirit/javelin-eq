@@ -67,7 +67,17 @@ struct Open {
 #[derive(Default)]
 pub struct Watching {
     open: Arc<Mutex<Open>>,
-    levels: Mutex<(Option<Levels>, u32)>,
+    levels: Mutex<Shared>,
+}
+#[derive(Default)]
+struct Shared(Option<Levels>, u32, String); // with the last beat, and what was told last
+impl Shared {
+    fn open(&mut self) -> Option<&Levels> {
+        if self.0.is_none() {
+            self.0 = store::config_dir().ok().and_then(|d| Levels::open(&d.join(levels::FILE)).ok());
+        }
+        self.0.as_ref()
+    }
 }
 
 /// Highest samples since the last question: before and after all effects of each of the two voices, then around each effect.
@@ -99,10 +109,7 @@ pub fn mic_levels(state: tauri::State<Watching>, device: Option<String>) -> MicL
         std::mem::take(&mut o.top)
     };
     let mut l = state.levels.lock().unwrap();
-    if l.0.is_none() {
-        l.0 = store::config_dir().ok().and_then(|d| Levels::open(&d.join(levels::FILE)).ok());
-    }
-    if let Some((beat, tops)) = l.0.as_ref().map(Levels::take) {
+    if let Some((beat, tops)) = l.open().map(Levels::take) {
         if beat != std::mem::replace(&mut l.1, beat) {
             return MicLevels { ends: tops.ends, stages: tops.stages.into(), late: tops.late, notes: tops.notes };
         }
@@ -218,9 +225,18 @@ pub fn mic_listen(state: tauri::State<Listening>, on: Option<bool>, settings: St
     Ok(Heard { on: player.is_some(), asio: player.and_then(|p| *p.asio.lock().unwrap()) })
 }
 
-/// The effects or the volume changed while listening.
+/// The effects or the volume changed. They are heard at once: by you, and by others through the plug-in
+/// that is running. It gets the same again from Equalizer APO's file, once that is written.
 #[tauri::command]
-pub fn mic_update(state: tauri::State<Listening>, settings: String, gain: f32) {
+pub fn mic_update(state: tauri::State<Listening>, watching: tauri::State<Watching>, settings: String, gain: f32) {
+    let mut shared = watching.levels.lock().unwrap();
+    if shared.2 != settings {
+        if let Some(levels) = shared.open() {
+            levels.tell(&settings);
+            shared.2.clone_from(&settings);
+        }
+    }
+    drop(shared);
     if let Some((player, _)) = state.0.lock().unwrap().as_ref() {
         player.controls.set(settings);
         player.gain.store(gain.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);

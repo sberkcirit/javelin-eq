@@ -211,6 +211,9 @@ impl Engine {
                 if s.used.is_none() && s.next.is_some() {
                     self.old = std::mem::replace(&mut self.chain, s.next.take());
                     self.fade = 0;
+                    if let (Some(new), Some(old)) = (&mut self.chain, &self.old) {
+                        new.keep(old); // echoes go on while a knob is turned
+                    }
                 }
             }
         }
