@@ -46,7 +46,7 @@ fn open_window(app: &AppHandle) {
             .inner_size(1040.0, 760.0)
             .min_inner_size(800.0, 600.0)
             .decorations(false)
-            .background_color(tauri::window::Color(30, 32, 35, 255));
+            .background_color(tauri::window::Color(0, 0, 0, 255));
         // HD600_EQ_POS="x,y" opens the window there without taking focus (for testing).
         let pos = std::env::var("HD600_EQ_POS").ok().and_then(|v| {
             let (x, y) = v.split_once(',')?;

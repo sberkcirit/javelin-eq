@@ -1392,7 +1392,7 @@ function setTheme(name) {
   for (const t of themes) t.checked = t.value === name;
 }
 for (const t of themes) t.onchange = () => { localStorage.setItem("theme", t.value); setTheme(t.value); if (st) { st.theme = t.value; save(); } };
-setTheme(themes.find((t) => t.value === localStorage.getItem("theme"))?.value ?? "graphite");
+setTheme(themes.find((t) => t.value === localStorage.getItem("theme"))?.value ?? "black");
 
 // The page itself is in Turkish; every text and label in it is replaced from its Turkish original.
 const texts = [], walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
