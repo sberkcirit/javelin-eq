@@ -446,6 +446,35 @@ fn the_tuner_hears_every_string() {
 }
 
 #[test]
+fn the_tuner_hears_quiet_strings_and_no_hum() {
+    let notes = |x: &[f32]| {
+        let mut c = Chain::new("tuner", RATE, false);
+        x.iter().enumerate().filter_map(|(i, v)| { c.run(*v, 0.0); (i > 14400 && i % 480 == 0).then(|| c.notes()[0]) }).collect::<Vec<_>>()
+    };
+    for hz in [65.41, 82.41, 146.83, 246.94, 329.63, 659.26] {
+        let heard = notes(&guitar(&[hz], 0.01, 1.2));
+        let right = heard.iter().filter(|h| **h > 0.0 && cents(**h, hz).abs() < 6.0).count() as f32 / heard.len() as f32;
+        println!("{hz} at -40 dB: {right:.2}");
+        assert!(right > 0.9, "{hz}: {right}");
+    }
+    let hum = |mains: f32, parts: [f32; 3]| -> Vec<f32> {
+        (0..96000).map(|i| (1..4).map(|k| 0.005 * parts[k - 1] * (2.0 * PI * mains * k as f32 * i as f32 / RATE).sin()).sum()).collect()
+    };
+    for mains in [50.0, 60.0] {
+        for parts in [[1.0, 0.0, 0.5], [1.0, 0.3, 0.2], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
+            let heard = notes(&hum(mains, parts));
+            assert!(heard[60..].iter().all(|h| *h == 0.0), "{mains} {parts:?}: {:?}", heard.last());
+        }
+    }
+    // A thin string that dies away into the hum does not become a thick one.
+    let x: Vec<f32> = guitar(&[329.63], 0.3, 2.0).iter().zip(hum(50.0, [1.0, 0.0, 0.5])).map(|(a, b)| a + b).collect();
+    let heard = notes(&x);
+    let wrong = heard.iter().filter(|h| **h > 0.0 && cents(**h, 329.63).abs() > 30.0).count();
+    println!("into the hum: {wrong} of {} wrong", heard.len());
+    assert!(wrong as f32 <= 0.05 * heard.len() as f32, "{wrong}");
+}
+
+#[test]
 fn wah_octave_and_the_swaying_ones_move() {
     let x = sine(110.0, 0.3, 1.0);
     // The octave below is there, and only with the effect.

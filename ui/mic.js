@@ -24,7 +24,7 @@ export const FX = {
   gate: { name: "Gate", set: [{ name: "Eşik", value: -50, min: -70, max: -20, step: 1, unit: "dB" }] },
   tune: { name: "Autotune", set: [percent("Güç", 100), { name: "Ton", value: 0, min: 0, max: 24, step: 1, key: true }] },
   pitch: { name: "Kalın / ince ses", set: [{ name: "Yarım ses", value: -3, min: -12, max: 12, step: 1, unit: "" }] },
-  wah: { name: "Wah", set: [percent("Hassasiyet", 50), percent("Miktar", 80)] },
+  wah: { name: "Wah", set: [percent("Hassasiyet", 25), percent("Miktar", 80)] },
   octave: { name: "Oktav", set: [percent("Miktar", 50)] },
   boost: { name: "Boost", set: [percent("Miktar", 45)] },
   over: { name: "Overdrive", set: [drive(40), percent("Parlaklık", 50)] },
@@ -157,11 +157,13 @@ export const TUNINGS = [
 export const tuningOf = (id) => TUNINGS.find((x) => x.id === id) ?? TUNINGS[0];
 export const noteName = (n) => NOTES[n % 12];
 // The string that was played and how far it is from its own note, which need not be the nearest one: a slack E is still an E.
-// `ringing`: the string heard just before; halfway between two strings it stays with that one.
-export function stringOf(hz, strings, ringing) {
-  const n = 69 + 12 * Math.log2(hz / 440), away = (k) => Math.abs(n - strings[k]) - (k === ringing ? 0.7 : 0);
-  const string = strings.map((_, k) => k).reduce((a, b) => (away(b) < away(a) ? b : a));
-  return { string, cents: (n - strings[string]) * 100 };
+// `ringing`: the string heard just before; halfway between two strings it stays with that one. `was`: the notes the strings
+// had before this tuning. On its way from there to its new note a string is as near as can be. Where two strings are about
+// as near it is not `sure`: the wrong one could be tightened until it breaks.
+export function stringOf(hz, strings, ringing, was = strings) {
+  const n = 69 + 12 * Math.log2(hz / 440), away = (k) => Math.max(Math.min(strings[k], was[k]) - n, n - Math.max(strings[k], was[k]), 0) - (k === ringing ? 0.7 : 0);
+  const [string, next] = strings.map((_, k) => k).sort((a, b) => away(a) - away(b) || Math.abs(n - strings[a]) - Math.abs(n - strings[b])), apart = away(next) - away(string);
+  return { string, cents: (n - strings[string]) * 100, sure: string === ringing || apart >= 2 || (apart >= 1 && away(string) <= 0.9) };
 }
 // Which strings are done: a string has to stay in tune, or out of it, for a moment before that changes.
 export function tuned(done, { string, cents }, held) {

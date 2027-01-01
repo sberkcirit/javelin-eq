@@ -832,34 +832,42 @@ function tailView(f) {
 }
 
 // The tuner: the string that was played, how far it is from its note, and which strings are done.
+let was = null; // the notes the strings had before, as far as is known: those of a tuning until another was reached
 function tunerView(ready) {
   const needle = el("i"), note = el("b"), say = el("p", { role: "status" }), list = el("ol"), names = mic.TUNINGS.map((x) => el("option", { value: x.id, textContent: t(x.name) }));
   const pick = el("select", {}, ...names.slice(0, -1), el("hr"), names.at(-1));
   pick.setAttribute("aria-label", t("Akort"));
   const view = el("div", { className: "view tuner" }, pick, note, el("div", { className: "scale" }, needle), say, el("div", { className: "strings" }, el("small", { textContent: t("Kalın") }), list, el("small", { textContent: t("İnce") })));
-  let last, heard, since, side, done, notes, strings;
+  let last, heard, since, side, done, notes, strings, picked; // picked: the string that was pressed, until it is in tune
   const start = () => {
-    notes = mic.tuningOf(st?.strings).strings; last = null; heard = -Infinity; since = 0; side = ""; done = notes.map(() => false);
-    list.replaceChildren(...strings = notes.map((n) => el("li", {}, el("i"), el("span", { textContent: mic.noteName(n) }))));
+    notes = mic.tuningOf(st?.strings).strings; picked = null; last = null;
+    if (was?.length !== notes.length) was = [...notes];
+    heard = -Infinity; since = 0; side = ""; done = notes.map(() => false);
+    list.replaceChildren(...strings = notes.map((n, k) => el("li", {}, el("button", { "aria-label": t("{x}. tel, {y}", { x: notes.length - k, y: mic.noteName(n) }), onclick: () => { picked = picked === k ? null : k; last = null; view.hear(0); } }, el("i"), el("span", { textContent: mic.noteName(n) })))));
   };
   pick.onchange = () => { if (pick.value) st.strings = pick.value; else delete st.strings; start(); view.hear(0); save(); };
   const show = (text, state, name = "", cents = 0) => {
     note.textContent = name; if (say.textContent !== text) say.textContent = text;
     view.dataset.state = state; needle.style.left = 50 + eq.clamp(cents, [-50, 50]) + "%";
-    strings.forEach((li, k) => { li.classList.toggle("on", k === last?.string); li.classList.toggle("done", done[k]); });
+    strings.forEach((li, k) => { li.classList.toggle("on", k === (picked ?? (last?.sure ? last.string : null))); li.firstChild.setAttribute("aria-pressed", k === picked); li.classList.toggle("done", done[k]); });
   };
   view.hear = (hz, now = performance.now()) => {
     if (!ready()) { last = null; return show(t("Akort için efektleri aç."), "off"); }
     if (hz > 0) {
-      const ringing = now - heard < 400, n = mic.stringOf(hz, notes, ringing ? last?.string : undefined);
+      const ringing = now - heard < 400 && !!last && Math.abs(Math.log2(hz / last.hz)) < 0.06; // another string starts anew
+      const n = { ...mic.stringOf(hz, notes, ringing && last.sure ? last.string : undefined, was), hz };
+      if (picked !== null) Object.assign(n, { string: picked, cents: 1200 * Math.log2(hz / 440) - (notes[picked] - 69) * 100, sure: true });
+      heard = now;
+      if (!n.sure) { last = n; return show(t("Hangi tel bu? Aşağıdan seç."), "off", "?"); }
       // Calm, but at once on another string.
-      last = ringing && last?.string === n.string ? { ...n, cents: last.cents + (n.cents - last.cents) * 0.15 } : n;
+      last = ringing && last.sure && last.string === n.string ? { ...n, cents: last.cents + (n.cents - last.cents) * 0.15 } : n;
       const place = last.string + (Math.abs(last.cents) > 4 ? "off" : "in");
       if (!ringing || side !== place) { side = place; since = now; }
       done = mic.tuned(done, last, now - since);
-      heard = now;
+      if (done[last.string]) { was[last.string] = notes[last.string]; if (Math.abs(last.cents) <= 4) picked = null; }
     } else if (now - heard > 1500) last = null;
     if (!last) return show(t("Bir tel çal."), "off");
+    if (!last.sure) return;
     const off = Math.abs(last.cents) > 4;
     show(t(!off ? "Tamam" : last.cents < 0 ? "Teli sık" : "Teli gevşet"), off ? "wrong" : "right", mic.noteName(notes[last.string]), last.cents);
   };

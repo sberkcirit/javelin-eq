@@ -1,4 +1,4 @@
-//! The icon on the taskbar and next to the clock: no background, white on a dark taskbar and black on a light one.
+//! The icon on the taskbar and next to the clock: no background, the javelin white on a dark taskbar and black on a light one.
 //! Everywhere Windows takes the icon from the file itself it is icons/icon.ico, which has a background.
 
 use tauri::{image::Image, AppHandle, Manager, WebviewWindow};

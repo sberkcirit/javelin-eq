@@ -17,8 +17,12 @@ pub struct Detector {
     /// The repeat time in samples of the original rate; the best guess where there is no clear pitch.
     pub period: f32,
     pub voiced: bool,
+    /// Sounds with less power than this have no pitch.
+    pub least: f32,
+    /// The power heard last.
+    pub power: f32,
 }
-part!(Detector: cut skip ring at wait period voiced);
+part!(Detector: power cut skip ring at wait period voiced);
 impl Detector {
     pub fn new(rate: f32) -> Self {
         Self::between(65.0, 700.0, 0.024, rate)
@@ -42,6 +46,8 @@ impl Detector {
             score: vec![0.0; longest],
             period: rate / 150.0,
             voiced: false,
+            least: 1e-6,
+            power: 0.0,
         }
     }
     #[inline]
@@ -68,7 +74,8 @@ impl Detector {
         let longest = self.score.len();
         let recent = &self.flat[longest..];
         let energy: f32 = recent.iter().map(|v| v * v).sum();
-        if energy < 1e-6 * len as f32 {
+        self.power = energy / len as f32;
+        if self.power < self.least {
             self.voiced = false;
             return;
         }

@@ -228,6 +228,20 @@ test("the tuner finds the string and measures from its own note", () => {
   assert.deepEqual([stringOf(at(0, -500), strings).string, stringOf(at(5, 300), strings).string], [0, 5]); // slack, and beyond the last one
   assert.deepEqual([stringOf(at(1, -270), strings).string, stringOf(at(1, -270), strings, 1).string, stringOf(at(0, 0), strings, 1).string], [0, 1, 0]); // halfway it stays, on another string it does not
 });
+test("on the way from one tuning to another no string is taken for its neighbour", () => {
+  const guitars = TUNINGS.filter((t) => t.strings.length === 6), hz = (n) => 440 * 2 ** ((n - 69) / 12);
+  for (const a of guitars) for (const b of guitars) for (const [k, n] of a.strings.entries()) {
+    for (let p = 0; p <= 1; p += 0.05) {
+      const s = stringOf(hz(n + (b.strings[k] - n) * p), b.strings, undefined, a.strings);
+      assert.ok(s.sure && s.string === k, `${a.name} to ${b.name}, string ${k}`);
+    }
+    // Without knowing the tuning before, or with a wrong idea of it: right, or not sure.
+    for (const was of guitars) { const s = stringOf(hz(n), b.strings, undefined, was.strings); assert.ok(!s.sure || s.string === k, `${a.name} to ${b.name}, string ${k}`); }
+  }
+  const low = stringOf(hz(40), tuningOf("dropc").strings, undefined, tuningOf().strings); // loosened, not tightened to a G
+  assert.deepEqual([low.string, Math.round(low.cents)], [0, 400]);
+  assert.equal(stringOf(hz(40), tuningOf("dropc").strings).sure, false);
+});
 test("a string that is in tune stays marked until it is clearly out again", () => {
   const none = Array(6).fill(false), one = tuned(none, { string: 5, cents: 3 }, 500);
   assert.deepEqual([one, tuned(none, { string: 5, cents: 3 }, 100), tuned(none, { string: 5, cents: 7 }, 500)], [none.with(5, true), none, none]);

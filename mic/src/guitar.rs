@@ -334,21 +334,41 @@ impl Fx for Octave {
 pub struct Tuner {
     find: Detector,
     rate: f32,
+    /// How loud it was when that last changed, and for how many samples it has not.
+    power: f32,
+    still: f32,
 }
 impl Tuner {
     pub fn new(rate: f32) -> Self {
         // From a slack low C to a sharp E on a violin.
-        Self { find: Detector::between(50.0, 900.0, 0.04, rate), rate }
+        let mut find = Detector::between(50.0, 900.0, 0.04, rate);
+        find.least = 1e-8; // a thin string on a quiet input
+        Self { find, rate, power: 0.0, still: 0.0 }
+    }
+    /// The hum of the mains, 50 or 60 Hz and what is above those, which unlike a string does not die away.
+    /// No string is as low as 58 Hz: that is the hum too, or the end of a note in it.
+    fn hum(&self, hz: f32) -> bool {
+        hz < 58.0 || [50.0, 60.0].iter().any(|mains| {
+            let times = (hz / mains).round();
+            (1.0..=3.0).contains(&times) && self.still > 0.5 * self.rate && (hz / mains / times - 1.0).abs() < 0.002
+        })
     }
 }
-part!(Tuner: find);
+part!(Tuner: find power still);
 impl Fx for Tuner {
     keeps!();
     fn run(&mut self, x: f32) -> f32 {
         self.find.run(x);
+        let power = self.find.power;
+        if power > self.power * 1.17 || power < self.power / 1.17 {
+            (self.power, self.still) = (power, 0.0);
+        } else {
+            self.still += 1.0;
+        }
         x
     }
     fn note(&self) -> Option<f32> {
-        Some(if self.find.voiced { self.rate / self.find.period } else { 0.0 })
+        let hz = self.rate / self.find.period;
+        Some(if self.find.voiced && !self.hum(hz) { hz } else { 0.0 })
     }
 }

@@ -43,10 +43,10 @@
 :root[data-theme="black"], [data-swatch="black"] {
   --bg: oklch(0% 0 0); --sidebar: oklch(0% 0 0); --panel: oklch(21.5% 0.004 265);
   --raised: oklch(24% 0.004 265); --soft: oklch(29% 0.004 265); --selected: oklch(32.5% 0.004 265);
-  --accent: oklch(82% 0.2 142); --primary: oklch(82% 0.2 142); --primary-hover: oklch(87% 0.18 142);
-  --on-primary: oklch(16% 0.04 142); --muted: oklch(76% 0.003 265); --text: oklch(98% 0 0);
+  --accent: #baee04; --primary: #baee04; --primary-hover: oklch(92% 0.19 124);
+  --on-primary: oklch(16% 0.04 124); --muted: oklch(76% 0.003 265); --text: oklch(98% 0 0);
   --border: oklch(37% 0.004 265); --top-bar: oklch(0% 0 0); --top-bar-border: oklch(37% 0.004 265);
-  --final: oklch(70% 0.2 305); --level-color: oklch(82% 0.2 142); --track: oklch(33% 0.004 265);
+  --final: oklch(70% 0.2 305); --level-color: #baee04; --track: oklch(33% 0.004 265);
 }
 :root {
   color-scheme: dark;
@@ -302,7 +302,7 @@ td span { white-space: nowrap; } @media (max-width: 980px) { td input[type=numbe
 .scale { position: relative; width: min(360px, 70%); height: 26px; background: linear-gradient(var(--muted), var(--muted)) center / 2px 100% no-repeat, linear-gradient(color-mix(in oklch, var(--text) 18%, transparent), color-mix(in oklch, var(--text) 18%, transparent)) center / 100% 4px no-repeat; border-radius: 2px; } .scale i { position: absolute; top: 3px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: var(--text); transition: left .08s linear; } .tuner[data-state="right"] .scale i { background: var(--done); } .tuner[data-state="off"] .scale i { opacity: 0; }
 .view.tuner > p { position: static; min-height: 0; margin: 0; padding: 0; background: none; font-size: 15px; font-weight: 600; color: var(--text); } .view.tuner[data-state="off"] > p { color: var(--muted); }
 .strings { display: flex; align-items: end; gap: 18px; margin-top: 14px; } .strings small { width: 44px; padding-bottom: 12px; font-size: 13px; color: var(--muted); } .strings small:first-child { text-align: right; } .strings ol { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.strings li { display: grid; justify-items: center; gap: 8px; width: 44px; color: var(--muted); } .strings i { width: 5px; height: 34px; border-radius: 3px; background: currentColor; opacity: .55; } .strings li:nth-child(2) i { width: 4.2px; } .strings li:nth-child(3) i { width: 3.400px; } .strings li:nth-child(4) i { width: 2.600px; } .strings li:nth-child(5) i { width: 1.900px; } .strings li:nth-child(6) i { width: 1.300px; }
+.strings li { color: var(--muted); } .strings button, .strings button:hover { display: grid; justify-items: center; gap: 8px; width: 44px; min-height: 0; padding: 0; border: 0; border-radius: 22px; background: none; color: inherit; } .strings button:hover span { border-color: var(--border); } .strings [aria-pressed="true"] span { background: color-mix(in oklch, var(--text) 18%, transparent); } .strings i { width: 5px; height: 34px; border-radius: 3px; background: currentColor; opacity: .55; } .strings li:nth-child(2) i { width: 4.2px; } .strings li:nth-child(3) i { width: 3.400px; } .strings li:nth-child(4) i { width: 2.600px; } .strings li:nth-child(5) i { width: 1.900px; } .strings li:nth-child(6) i { width: 1.300px; }
 .strings span { display: grid; place-items: center; width: 40px; height: 40px; box-sizing: border-box; border: 1.5px solid transparent; border-radius: 50%; font-size: 17px; font-weight: 700; transition: background .15s, color .15s, border-color .15s; } .strings .done { color: var(--done); } .strings .on { color: var(--text); } .strings .on span { border-color: currentColor; } .strings .done span { background: color-mix(in oklch, var(--done) 18%, transparent); color: var(--done); } .strings .on i, .strings .done i { opacity: 1; }
 @media (max-height: 700px) { #detail .view.tuner { gap: 12px; } #detail .tuner b { height: 72px; font-size: 72px; } #detail .strings { margin-top: 4px; } }
 .tuner select { position: absolute; top: 20px; left: 24px; min-width: 156px; } .tuner select hr { width: auto; height: 0; margin: 4px 10px; border: 0; border-top: 1px solid var(--divider); background: none; }
