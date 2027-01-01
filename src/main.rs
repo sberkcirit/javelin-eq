@@ -2,6 +2,7 @@
 
 mod asio;
 mod autostart;
+mod icon;
 mod meter;
 mod mic;
 mod store;
@@ -56,7 +57,12 @@ fn open_window(app: &AppHandle) {
             Some((x, y)) => win.position(x, y).focused(false),
             None => win.center(),
         };
-        let _ = win.build();
+        if let Ok(icon) = icon::small() {
+            win = win.icon(icon).expect("the icon is a picture");
+        }
+        if win.build().is_ok() {
+            icon::refresh(&app);
+        }
     });
 }
 
@@ -74,7 +80,7 @@ fn main() {
             let quit = MenuItem::with_id(app, "quit", names[1], true, None::<&str>)?;
             app.manage(TrayMenu([open.clone(), quit.clone()]));
             TrayIconBuilder::with_id("tray")
-                .icon(app.default_window_icon().expect("the app has an icon").clone())
+                .icon(icon::small()?)
                 .tooltip("Javelin EQ")
                 .menu(&Menu::with_items(app, &[&open, &quit])?)
                 .show_menu_on_left_click(false)
@@ -89,6 +95,7 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            icon::watch(app.handle().clone());
             if !std::env::args().any(|a| a == autostart::TRAY_ARG) {
                 open_window(app.handle());
             }
@@ -99,6 +106,10 @@ fn main() {
         .run(|app, event| {
             if let RunEvent::WindowEvent { event: tauri::WindowEvent::Destroyed, .. } = event {
                 app.state::<mic::Listening>().stop(); // there would be no button left to stop it with
+            }
+            if let RunEvent::WindowEvent { event: tauri::WindowEvent::ScaleFactorChanged { .. }, .. } = event {
+                let app = app.clone();
+                std::thread::spawn(move || icon::refresh(&app)); // another screen may need another size
             }
             if let RunEvent::Exit = event {
                 app.state::<mic::Listening>().finish(); // a driver must not be left running
