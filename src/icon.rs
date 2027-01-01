@@ -5,14 +5,20 @@ use tauri::{image::Image, AppHandle, Manager, WebviewWindow};
 use windows::Win32::{
     Foundation::{LPARAM, WPARAM},
     System::Registry::{RegNotifyChangeKeyValue, HKEY, REG_NOTIFY_CHANGE_LAST_SET},
-    UI::WindowsAndMessaging::{
+    UI::{Shell::SetCurrentProcessExplicitAppUserModelID, WindowsAndMessaging::{
         CreateIconFromResourceEx, DestroyIcon, GetSystemMetrics, SendMessageW, HICON, ICON_BIG, LR_DEFAULTCOLOR, SM_CXSMICON, WM_SETICON,
-    },
+    }},
 };
 use winreg::{enums::*, RegKey};
 
 const ON_DARK: &[u8] = include_bytes!("../icons/on-dark.ico");
 const ON_LIGHT: &[u8] = include_bytes!("../icons/on-light.ico");
+
+/// Makes the taskbar show the window's icon. Without an ID of its own Windows recognises the app by its shortcut in
+/// the Start menu, and shows the icon of that. Must come before the first window.
+pub fn own_id(app: &str) {
+    let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(&windows::core::HSTRING::from(format!("{app}.window"))) };
+}
 
 fn key() -> std::io::Result<RegKey> {
     // HD600_EQ_THEME_KEY points tests at another key.

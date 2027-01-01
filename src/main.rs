@@ -67,6 +67,8 @@ fn open_window(app: &AppHandle) {
 }
 
 fn main() {
+    let context = tauri::generate_context!();
+    icon::own_id(&context.config().identifier);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
         .invoke_handler(tauri::generate_handler![store::load, store::apply, store::outputs, store::mics, store::choose_outputs, mic::mic_plugin, mic::mic_listen, mic::mic_update, mic::mic_levels, open_page, tray_menu, autostart::autostart, meter::meter, update::update_check, update::update_install])
@@ -101,7 +103,7 @@ fn main() {
             }
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Javelin EQ could not start")
         .run(|app, event| {
             if let RunEvent::WindowEvent { event: tauri::WindowEvent::Destroyed, .. } = event {
